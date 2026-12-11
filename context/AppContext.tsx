@@ -106,6 +106,8 @@ interface AppContextType {
   updateFoodInMeal: (mealName: string, itemId: string, updatedItem: Partial<MealItem>) => void;
   removeFoodFromMeal: (mealName: string, itemId: string) => void;
   updateTracker: (key: string, value: any, date?: Date) => void;
+  /** Records a weigh-in: adds it to the weight history (one entry per log) and sets that day's weight. */
+  logWeight: (weight: number, date?: Date, opts?: { skipIfSame?: boolean }) => Promise<void>;
   updateGoals: (newGoals: Partial<GoalsType>) => void;
   /** Save a plan: sets calorie, macro, workout and weight goals, meal split and weight baseline together. */
   applyGoalPlan: (plan: GoalPlan) => Promise<void>;
@@ -325,6 +327,22 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     saveDataForDate(date, updated);
   };
 
+  const logWeight = async (weight: number, date: Date = new Date(), opts?: { skipIfSame?: boolean }) => {
+    const dayKey = date.toDateString();
+    if (opts?.skipIfSame && getDateData(date).weight === weight) return;
+    try {
+      const stored = await AsyncStorage.getItem('@weight_logs');
+      const logs: { date: string; at?: string; weight: number }[] = stored ? JSON.parse(stored) : [];
+      // Today's log carries the current time; a past day is placed at noon.
+      const at = isSameDay(date, new Date())
+        ? new Date().toISOString()
+        : new Date(date.getFullYear(), date.getMonth(), date.getDate(), 12).toISOString();
+      logs.push({ date: dayKey, at, weight });
+      await AsyncStorage.setItem('@weight_logs', JSON.stringify(logs));
+    } catch { /* the day's weight below is still saved */ }
+    updateTracker('weight', weight, date);
+  };
+
   const persistMealConfigs = (configs: MealConfig[]) => {
     setMealConfigs(configs);
     AsyncStorage.setItem('meal_configs', JSON.stringify(configs)).catch(() => { });
@@ -376,7 +394,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     // Meals keep their share of the day and are re-summed to the new budget.
     persistMealConfigs(distributeMealBudgets(plan.calories, mealConfigs));
     // The weight entered in the plan is today's weight and the tracker's baseline.
-    updateTracker('weight', plan.weightKg, new Date());
+    await logWeight(plan.weightKg, new Date(), { skipIfSame: true });
     try {
       await AsyncStorage.setItem('daily_goals', JSON.stringify(updated));
       await AsyncStorage.setItem('goal_plan', JSON.stringify(plan));
@@ -534,7 +552,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       profileName, profileImage,
       selectedDate, setSelectedDate, getDateData, getMealBudget,
       getTotalCalories, getTotalMacros, getTotalMicros,
-      addFoodToMeal, addMultipleFoodsToMeal, updateFoodInMeal, removeFoodFromMeal, updateTracker, updateGoals,
+      addFoodToMeal, addMultipleFoodsToMeal, updateFoodInMeal, removeFoodFromMeal, updateTracker, logWeight, updateGoals,
       updateMealConfigs, updateFoodPreferences, updateProfile, applyGoalPlan,
     }}>
       {children}

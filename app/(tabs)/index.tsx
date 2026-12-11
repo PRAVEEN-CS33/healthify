@@ -326,7 +326,7 @@ export default function HomeScreen() {
   const router = useRouter();
   const {
     DAILY_GOALS, getTotalCalories, getTotalMacros,
-    todayData, updateTracker, removeFoodFromMeal, mealConfigs,
+    todayData, updateTracker, logWeight, removeFoodFromMeal, mealConfigs,
     selectedDate, setSelectedDate, getDateData, streakData,
     profileName, profileImage,
   } = useApp();
@@ -508,7 +508,7 @@ export default function HomeScreen() {
           ],
           // The weight goal comes from the plan (Profile → Your Plan), not from here.
           onSave: (vals) => {
-            if (vals.current) updateTracker('weight', parseFloat(vals.current));
+            if (vals.current) logWeight(parseFloat(vals.current), selectedDate);
           },
         };
       case 'workout':

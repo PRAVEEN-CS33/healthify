@@ -14,6 +14,7 @@ import {
     Modal,
     PanResponder,
     Platform,
+    Pressable,
     ScrollView,
     StatusBar,
     StyleSheet,
@@ -29,7 +30,6 @@ import Svg, {
     LinearGradient,
     Path,
     Polyline,
-    Rect,
     Stop,
 } from 'react-native-svg';
 import Toast from 'react-native-toast-message';
@@ -40,17 +40,21 @@ const COLORS = themedColors({ green: '#16A34A' });
 const { width: SCREEN_W } = Dimensions.get('window');
 const CHART_H = 180;
 const CHART_PAD_X = 14;     // inner horizontal padding so edge points aren't clipped
-const DAY_PX = 26;          // horizontal pixels per calendar day
-const MIN_TICK_GAP = 64;    // minimum px between x-axis labels
 const DAY_MS = 86400000;
+const SLOT_MIN = 52;        // minimum px between two entries on the chart
+const MIN_TICK_GAP = 56;    // minimum px between x-axis labels
 const Y_AXIS_W = 32;
 
 const WEIGHT_LOG_KEY = '@weight_logs';
 const WEIGHT_GOAL_KEY = '@weight_goal_config';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
-type WeightEntry = { date: string; weight: number; photos?: string[]; photo?: string | null /* legacy */ };
-type PhotoSlide = { uri: string; weight: number; date: string };
+/** One weigh-in. `date` is the day (toDateString); `at` the exact time (older logs have none). */
+type WeightEntry = { date: string; at?: string; weight: number; photos?: string[]; photo?: string | null /* legacy */ };
+const entryKey = (e: WeightEntry) => e.at ?? e.date;
+const entryTime = (e: WeightEntry) => new Date(e.at ?? e.date).getTime();
+const fmtTime = (iso: string) => new Date(iso).toLocaleTimeString('en', { hour: 'numeric', minute: '2-digit' });
+type PhotoSlide = { uri: string; weight: number; date: string; key: string };
 const MAX_PHOTOS = 5;
 const photosOf = (e: WeightEntry): string[] => e.photos ?? (e.photo ? [e.photo] : []);
 type GoalDirection = 'lose' | 'gain';
@@ -73,11 +77,11 @@ const round1 = (n: number) => Math.round(n * 10) / 10;
 const toast = (type: 'success' | 'error' | 'info', text1: string, text2?: string) =>
     Toast.show({ type, text1, text2, visibilityTime: 1800 });
 
-// ─── Date-based, scrollable line chart ────────────────────────────────────────
+// ─── Entry line chart ─────────────────────────────────────────────────────────
 /**
- * X axis is real time: from the first entry to today (never past today).
- * Scrolls horizontally when the span is wider than the viewport and opens
- * scrolled to the right edge (today).
+ * Every weigh-in is a dot, in order, joined by a line (several on one day stay apart).
+ * Tap a dot for its tooltip. Scrolls horizontally when there are many entries and
+ * opens at the newest.
  */
 const WeightLineChart = ({
     entries,
@@ -92,45 +96,16 @@ const WeightLineChart = ({
     const scrollX = useRef(0);
     const [atStart, setAtStart] = useState(false);
     const [atEnd, setAtEnd] = useState(true);
-    const ptsRef = useRef<{ x: number; y: number }[]>([]);
 
-    // No tooltip until a point is tapped.
-    useEffect(() => {
-        setSelectedIdx(null);
-    }, [entries]);
+    // No tooltip until a dot is tapped.
+    useEffect(() => { setSelectedIdx(null); }, [entries]);
 
-    const pickClosest = (x: number) => {
-        let minDist = Infinity;
-        let closest = 0;
-        ptsRef.current.forEach((p, i) => {
-            const d = Math.abs(p.x - x);
-            if (d < minDist) { minDist = d; closest = i; }
-        });
-        // Tap near a point to show its tooltip; tap it again or tap empty space to hide it.
-        if (!ptsRef.current.length || minDist > 28) { setSelectedIdx(null); return; }
-        setSelectedIdx(prev => (prev === closest ? null : closest));
-    };
-
-    // Tap selects a point; a drag hands control back to the ScrollView so the chart can pan.
-    const panResponder = useRef(
-        PanResponder.create({
-            onStartShouldSetPanResponder: () => true,
-            onMoveShouldSetPanResponder: () => false,
-            onPanResponderTerminationRequest: () => true,
-            onPanResponderGrant: (e) => pickClosest(e.nativeEvent.locationX),
-        })
-    ).current;
-
-    const todayMs = startOfDay(new Date());
-    // Start at the first entry or 30 days back, whichever is earlier, so there is always a past to pan into.
-    const firstMs = Math.min(entries.length ? startOfDay(new Date(entries[0].date)) : todayMs, todayMs - 29 * DAY_MS);
-    const spanDays = Math.max(1, Math.round((todayMs - firstMs) / DAY_MS));
-    const chartW = Math.max(viewW, spanDays * DAY_PX + CHART_PAD_X * 2);
-    const plotW = chartW - CHART_PAD_X * 2;
-    const pxPerDay = plotW / spanDays;
+    const n = entries.length;
+    const chartW = Math.max(viewW, n * SLOT_MIN + CHART_PAD_X * 2);
+    const slot = (chartW - CHART_PAD_X * 2) / Math.max(n, 1);
 
     const geometry = useMemo(() => {
-        if (entries.length === 0) return null;
+        if (n === 0) return null;
         const weights = entries.map(e => e.weight);
         const allValues = goalWeight ? [...weights, goalWeight] : weights;
         const rawMin = Math.min(...allValues);
@@ -140,26 +115,27 @@ const WeightLineChart = ({
         const maxW = rawMax + pad;
         const range = maxW - minW || 1;
 
-        const toX = (ms: number) => CHART_PAD_X + ((ms - firstMs) / DAY_MS) * pxPerDay;
         const toY = (w: number) => CHART_H - ((w - minW) / range) * (CHART_H - 24) - 12;
-        const pts = entries.map(e => ({ x: toX(startOfDay(new Date(e.date))), y: toY(e.weight) }));
+        const pts = entries.map((e, i) => ({ x: CHART_PAD_X + (i + 0.5) * slot, y: toY(e.weight) }));
 
         const steps = 4;
-        const yLabels = Array.from({ length: steps + 1 }, (_, i) => round1(minW + (range / steps) * i)).reverse();
+        const yLabels = Array.from({ length: steps + 1 }, (_, i) => minW + (range / steps) * i).reverse();
 
-        // X ticks: every `step` days so labels stay at least MIN_TICK_GAP apart; always include today.
-        const step = Math.max(1, Math.ceil(MIN_TICK_GAP / pxPerDay));
+        // Label every k-th entry so labels don't collide; the newest is always labelled.
+        // A second entry on the same day shows its time instead of the date.
+        const todayKey = new Date().toDateString();
+        const every = Math.max(1, Math.ceil(MIN_TICK_GAP / slot));
         const ticks: { x: number; label: string; today?: boolean }[] = [];
-        for (let d = 0; d < spanDays; d += step) {
-            const ms = firstMs + d * DAY_MS;
-            const x = toX(ms);
-            if (toX(todayMs) - x < MIN_TICK_GAP * 0.8) break; // leave room for the "Today" label
-            ticks.push({ x, label: fmtShort(ms) });
-        }
-        ticks.push({ x: toX(todayMs), label: 'Today', today: true });
+        entries.forEach((e, i) => {
+            const fromEnd = n - 1 - i;
+            if (fromEnd % every !== 0) return;
+            const sameDayAsPrev = i > 0 && entries[i - 1].date === e.date;
+            const label = sameDayAsPrev && e.at ? fmtTime(e.at) : e.date === todayKey ? 'Today' : fmtShort(e.date);
+            ticks.push({ x: pts[i].x, label, today: e.date === todayKey });
+        });
 
-        return { pts, toX, toY, yLabels, ticks, goalY: goalWeight !== undefined ? toY(goalWeight) : null };
-    }, [entries, goalWeight, firstMs, todayMs, pxPerDay, spanDays]);
+        return { pts, toY, yLabels, ticks, goalY: goalWeight !== undefined ? toY(goalWeight) : null };
+    }, [entries, goalWeight, n, slot]);
 
     if (!geometry) {
         return (
@@ -171,9 +147,7 @@ const WeightLineChart = ({
         );
     }
 
-    const { pts, toX, yLabels, ticks, goalY } = geometry;
-    ptsRef.current = pts;
-    const todayX = toX(todayMs);
+    const { pts, toY, yLabels, ticks, goalY } = geometry;
 
     const polylinePoints = pts.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
     const areaPath = pts.length > 1
@@ -184,21 +158,23 @@ const WeightLineChart = ({
 
     const selEntry = selectedIdx !== null ? entries[selectedIdx] : null;
     const selPt = selectedIdx !== null ? pts[selectedIdx] : null;
-    const tooltipW = 92;
+    const tooltipW = 104;
     const tooltipH = 40;
     const tx = selPt ? Math.min(Math.max(selPt.x - tooltipW / 2, 4), chartW - tooltipW - 4) : 0;
-    const ty = selPt ? Math.max(selPt.y - tooltipH - 10, 4) : 0;
+    // Above the dot, or below it when there is no room on top.
+    const ty = selPt ? (selPt.y - tooltipH - 12 >= 2 ? selPt.y - tooltipH - 12 : selPt.y + 12) : 0;
 
-    const page = Math.max(viewW - 40, DAY_PX * 7);
+    const page = Math.max(viewW - 40, SLOT_MIN * 4);
     const stepBy = (dir: -1 | 1) => {
         const max = Math.max(0, chartW - viewW);
         const x = Math.min(max, Math.max(0, scrollX.current + dir * page));
         scrollRef.current?.scrollTo({ x, animated: true });
     };
+    const DOT_HIT = 34;
 
     return (
         <View>
-        {/* Step through time: back into the past freely, forward only up to today */}
+        {/* Step through older entries */}
         {chartW > viewW + 2 && (
             <View style={st.chartNav}>
                 <TouchableOpacity onPress={() => stepBy(-1)} disabled={atStart} style={[st.chartNavBtn, atStart && { opacity: 0.3 }]} hitSlop={8} accessibilityLabel="Earlier">
@@ -210,10 +186,12 @@ const WeightLineChart = ({
             </View>
         )}
         <View style={{ flexDirection: 'row' }}>
-            {/* Fixed Y-axis */}
-            <View style={{ width: Y_AXIS_W, height: CHART_H, justifyContent: 'space-between', paddingVertical: 6 }}>
+            {/* Fixed Y-axis: each label sits on the height of its value */}
+            <View style={{ width: Y_AXIS_W, height: CHART_H }}>
                 {yLabels.map((v, i) => (
-                    <Text key={i} style={st.yLabel}>{Math.round(v)}</Text>
+                    <Text key={i} style={[st.yLabel, { position: 'absolute', top: toY(v) - 6, left: 0, right: 0, lineHeight: 12 }]}>
+                        {Math.round(v)}
+                    </Text>
                 ))}
             </View>
 
@@ -236,11 +214,10 @@ const WeightLineChart = ({
                     scrollEventThrottle={32}
                 >
                     <View style={{ width: chartW }}>
-                        <View
-                            style={{ width: chartW, height: CHART_H, backgroundColor: COLORS.chartBg, borderRadius: 14, overflow: 'hidden' }}
-                            {...panResponder.panHandlers}
-                        >
-                            <Svg width={chartW} height={CHART_H}>
+                        <View style={{ width: chartW, height: CHART_H, backgroundColor: COLORS.chartBg, borderRadius: 14, overflow: 'hidden' }}>
+                            {/* Tapping empty space hides the tooltip */}
+                            <Pressable style={StyleSheet.absoluteFill} onPress={() => setSelectedIdx(null)} />
+                            <Svg width={chartW} height={CHART_H} pointerEvents="none">
                                 <Defs>
                                     <LinearGradient id="wg2" x1="0" y1="0" x2="0" y2="1">
                                         <Stop offset="0" stopColor={COLORS.primary} stopOpacity="0.25" />
@@ -258,12 +235,6 @@ const WeightLineChart = ({
                                     />
                                 )}
 
-                                {/* Today marker */}
-                                <Path
-                                    d={`M${todayX.toFixed(1)},0 L${todayX.toFixed(1)},${CHART_H}`}
-                                    stroke={COLORS.primary} strokeWidth={1} strokeOpacity="0.25"
-                                />
-
                                 {/* Selected vertical guide */}
                                 {selPt && (
                                     <Path
@@ -272,6 +243,7 @@ const WeightLineChart = ({
                                     />
                                 )}
 
+                                {/* Line through every entry */}
                                 {pts.length > 1 && (
                                     <Polyline
                                         points={polylinePoints} fill="none" stroke={COLORS.primary}
@@ -279,34 +251,43 @@ const WeightLineChart = ({
                                     />
                                 )}
 
+                                {/* A dot for every entry; the newest is red */}
                                 {pts.map((p, i) => {
                                     const isLast = i === pts.length - 1;
                                     const isSel = i === selectedIdx;
                                     return (
                                         <Circle
                                             key={i} cx={p.x} cy={p.y}
-                                            r={isSel ? 7 : (isLast ? 6 : 3.5)}
-                                            fill={isLast ? '#FF4444' : (isSel ? COLORS.primary : COLORS.white)}
+                                            r={isSel ? 7 : 5}
+                                            fill={isLast ? '#FF4444' : (isSel ? COLORS.primary : COLORS.surface)}
                                             stroke={isLast ? '#FF4444' : COLORS.primary}
-                                            strokeWidth={2}
+                                            strokeWidth={2.5}
                                         />
                                     );
                                 })}
-
-                                {selPt && (
-                                    <Rect x={tx} y={ty} width={tooltipW} height={tooltipH} rx={8} fill="rgba(0,0,0,0.78)" />
-                                )}
                             </Svg>
+
+                            {/* Tap targets over each dot (SVG shapes don't receive taps on web) */}
+                            {pts.map((p, i) => (
+                                <Pressable
+                                    key={i}
+                                    onPress={() => setSelectedIdx(prev => (prev === i ? null : i))}
+                                    style={{ position: 'absolute', left: p.x - DOT_HIT / 2, top: p.y - DOT_HIT / 2, width: DOT_HIT, height: DOT_HIT, borderRadius: DOT_HIT / 2 }}
+                                    accessibilityLabel={`${entries[i].weight} kg, ${fmtShort(entries[i].date)}`}
+                                />
+                            ))}
 
                             {selPt && selEntry && (
                                 <View style={[st.tooltip, { left: tx, top: ty, width: tooltipW, height: tooltipH }]} pointerEvents="none">
                                     <Text style={st.tooltipWeight}>{selEntry.weight} kg</Text>
-                                    <Text style={st.tooltipDate}>{fmtShort(selEntry.date)}, {new Date(selEntry.date).getFullYear()}</Text>
+                                    <Text style={st.tooltipDate}>
+                                        {fmtShort(selEntry.date)}{selEntry.at ? `, ${fmtTime(selEntry.at)}` : `, ${new Date(selEntry.date).getFullYear()}`}
+                                    </Text>
                                 </View>
                             )}
                         </View>
 
-                        {/* X-axis labels, positioned by date */}
+                        {/* X-axis labels under their dots */}
                         <View style={{ height: 20, marginTop: 4 }}>
                             {ticks.map((t, i) => (
                                 <Text
@@ -555,16 +536,19 @@ export default function WeightTrackerScreen() {
         try {
             const stored = await AsyncStorage.getItem(WEIGHT_LOG_KEY);
             const logs: WeightEntry[] = stored ? JSON.parse(stored) : [];
-            const merged: Record<string, WeightEntry> = {};
+            // Every log is its own entry. Days with a weight but no log (older data) add one entry.
+            const list: WeightEntry[] = logs.map(l => ({ ...l, photos: photosOf(l), photo: undefined }));
+            const loggedDays = new Set(logs.map(l => l.date));
             Object.entries(weekData).forEach(([key, day]) => {
-                if (day?.weight && day.weight > 0) merged[key] = { date: key, weight: day.weight };
+                if (day?.weight && day.weight > 0 && !loggedDays.has(key)) list.push({ date: key, weight: day.weight });
             });
-            logs.forEach(l => { merged[l.date] = { ...merged[l.date], ...l, photos: photosOf(l), photo: undefined }; });
             const todayKey = new Date().toDateString();
-            if (todayWeight > 0) merged[todayKey] = { ...merged[todayKey], date: todayKey, weight: todayWeight };
-            const sorted = Object.values(merged)
-                .filter(e => !isNaN(new Date(e.date).getTime()))
-                .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+            if (todayWeight > 0 && !loggedDays.has(todayKey) && !weekData[todayKey]?.weight) {
+                list.push({ date: todayKey, weight: todayWeight });
+            }
+            const sorted = list
+                .filter(e => !isNaN(entryTime(e)))
+                .sort((a, b) => entryTime(a) - entryTime(b));
             setEntries(sorted);
         } catch { }
     }, [weekData, todayWeight]);
@@ -575,10 +559,8 @@ export default function WeightTrackerScreen() {
         try {
             const stored = await AsyncStorage.getItem(WEIGHT_LOG_KEY);
             const logs: WeightEntry[] = stored ? JSON.parse(stored) : [];
-            const prev = logs.find(l => l.date === entry.date);
-            const next = logs.filter(l => l.date !== entry.date);
-            next.push({ date: entry.date, weight: entry.weight, photos: entry.photos ?? (prev ? photosOf(prev) : []) });
-            await AsyncStorage.setItem(WEIGHT_LOG_KEY, JSON.stringify(next));
+            logs.push({ date: entry.date, at: entry.at ?? new Date().toISOString(), weight: entry.weight, photos: entry.photos ?? [] });
+            await AsyncStorage.setItem(WEIGHT_LOG_KEY, JSON.stringify(logs));
         } catch { }
     };
 
@@ -679,7 +661,7 @@ export default function WeightTrackerScreen() {
     };
 
     // Every photo across entries, newest first, for the full-screen viewer.
-    const slides: PhotoSlide[] = [...entries].reverse().flatMap(e => photosOf(e).map(uri => ({ uri, weight: e.weight, date: e.date })));
+    const slides: PhotoSlide[] = [...entries].reverse().flatMap(e => photosOf(e).map(uri => ({ uri, weight: e.weight, date: e.date, key: entryKey(e) })));
 
     // The weight goal is part of the plan; it is changed only by redoing the plan.
     const openPlan = () => router.push('/goal-setup');
@@ -905,7 +887,7 @@ export default function WeightTrackerScreen() {
                                 const older = arr[i + 1];
                                 const d = older ? round1(entry.weight - older.weight) : null;
                                 return (
-                                    <View key={entry.date} style={st.timelineItem}>
+                                    <View key={entryKey(entry)} style={st.timelineItem}>
                                         <View style={st.timelineLeft}>
                                             <View style={[st.timelineLine, { height: 18 }, i === 0 && { opacity: 0 }]} />
                                             <View style={st.timelineDot} />
@@ -921,7 +903,7 @@ export default function WeightTrackerScreen() {
                                                         </Text>
                                                     )}
                                                 </View>
-                                                <Text style={st.timelineDate}>{fmtDate(entry.date)}</Text>
+                                                <Text style={st.timelineDate}>{fmtDate(entry.date)}{entry.at ? ` · ${fmtTime(entry.at)}` : ''}</Text>
                                             </View>
                                             {(() => {
                                                 const ph = photosOf(entry);
@@ -935,7 +917,7 @@ export default function WeightTrackerScreen() {
                                                 return (
                                                     <TouchableOpacity
                                                         onPress={() => {
-                                                            const idx = slides.findIndex(sl => sl.date === entry.date);
+                                                            const idx = slides.findIndex(sl => sl.key === entryKey(entry));
                                                             setPhotoViewIdx(idx >= 0 ? idx : 0);
                                                         }}
                                                         activeOpacity={0.85}
