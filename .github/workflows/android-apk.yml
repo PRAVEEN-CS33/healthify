@@ -1,0 +1,69 @@
+name: Android APK
+
+# Builds an installable APK on every push to main (and on demand),
+# then publishes it as the "latest-apk" GitHub Release.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-apk
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate native Android project
+        run: npx expo prebuild --platform android --no-install
+
+      - name: Build release APK
+        working-directory: android
+        env:
+          GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx4g
+        # arm64 covers practically every Android phone from the last ~8 years and keeps the build fast.
+        run: ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon
+
+      - name: Rename APK
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk healthify.apk
+          ls -lh healthify.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: healthify-apk
+          path: healthify.apk
+
+      - name: Publish to the latest-apk release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NOTES="Built from ${GITHUB_SHA::7} on $(date -u '+%Y-%m-%d %H:%M UTC'). Download healthify.apk and open it on your Android phone to install."
+          if gh release view latest-apk >/dev/null 2>&1; then
+            gh release upload latest-apk healthify.apk --clobber
+            gh release edit latest-apk --notes "$NOTES" --target "$GITHUB_SHA"
+          else
+            gh release create latest-apk healthify.apk --title "Healthify Android APK" --notes "$NOTES" --target "$GITHUB_SHA"
+          fi
