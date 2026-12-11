@@ -99,8 +99,10 @@ export default function TodayInsightsScreen() {
   const router = useRouter();
   const {
     DAILY_GOALS, getTotalCalories, getTotalMacros, getTotalMicros,
-    todayData, mealConfigs, selectedDate, getDateData,
+    todayData, mealConfigs, selectedDate, getDateData, microGoals,
   } = useApp();
+  // Micronutrient targets follow the plan's sex and age; the table holds the fallbacks.
+  const goalOf = (info: { id: string; goal: number }) => microGoals[info.id] ?? info.goal;
 
   // `at` is a nonce Home sends with each tap, so re-opening with the same tab still re-selects it.
   const { tab, at } = useLocalSearchParams<{ tab?: string; at?: string }>();
@@ -294,7 +296,7 @@ export default function TodayInsightsScreen() {
     Object.keys(microsTot).forEach(k => { microsTot[k] /= divisor; });
 
     const ALL_GOALS = [...VITAMINS, ...MINERALS];
-    const goalMap = new Map(ALL_GOALS.map(g => [g.id, g.goal]));
+    const goalMap = new Map(ALL_GOALS.map(g => [g.id, goalOf(g)]));
 
     let categoryScores = HEALTH_CATEGORIES.map(cat => {
       let catTotal = 0;
@@ -456,7 +458,7 @@ export default function TodayInsightsScreen() {
             <Text style={styles.subCardTitle}>Vitamins</Text>
             <View style={{ marginTop: 8 }}>
               {VITAMINS.map(info => {
-                const proratedGoal = activeTab === 'All' ? info.goal : Math.max(1, Math.round(info.goal * macroRatio));
+                const proratedGoal = activeTab === 'All' ? goalOf(info) : Math.max(1, Math.round(goalOf(info) * macroRatio));
                 return (
                   <ProgressBar
                     key={info.id}
@@ -471,7 +473,7 @@ export default function TodayInsightsScreen() {
             <Text style={styles.subCardTitle}>Minerals & Others</Text>
             <View style={{ marginTop: 8 }}>
               {MINERALS.map(info => {
-                const proratedGoal = activeTab === 'All' ? info.goal : Math.max(1, Math.round(info.goal * macroRatio));
+                const proratedGoal = activeTab === 'All' ? goalOf(info) : Math.max(1, Math.round(goalOf(info) * macroRatio));
                 return (
                   <ProgressBar
                     key={info.id}

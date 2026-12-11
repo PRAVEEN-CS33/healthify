@@ -8,7 +8,6 @@ import * as ImagePicker from 'expo-image-picker';
 import { useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-    Alert,
     Animated,
     Dimensions,
     Image,
@@ -70,18 +69,6 @@ const fmtDate = (dateStr: string) =>
 const fmtShort = (dateStr: string | number) =>
     new Date(dateStr).toLocaleDateString('en', { day: 'numeric', month: 'short' });
 const round1 = (n: number) => Math.round(n * 10) / 10;
-
-/** Works on web too: RN's Alert is a no-op in the browser. */
-const confirmAction = (title: string, message: string, confirmLabel: string, onConfirm: () => void) => {
-    if (Platform.OS === 'web') {
-        if (typeof window !== 'undefined' && window.confirm(`${title}\n\n${message}`)) onConfirm();
-        return;
-    }
-    Alert.alert(title, message, [
-        { text: 'Cancel', style: 'cancel' },
-        { text: confirmLabel, style: 'destructive', onPress: onConfirm },
-    ]);
-};
 
 const toast = (type: 'success' | 'error' | 'info', text1: string, text2?: string) =>
     Toast.show({ type, text1, text2, visibilityTime: 1800 });
@@ -339,172 +326,6 @@ const WeightLineChart = ({
     );
 };
 
-// ─── Simple Slider ───────────────────────────────────────────────────────────
-const SimpleSlider = ({
-    value, min, max, step, onChange,
-}: {
-    value: number; min: number; max: number; step: number; onChange: (v: number) => void;
-}) => {
-    const sliderWidth = SCREEN_W - 96;
-    const pct = (value - min) / (max - min);
-
-    const handle = (locationX: number) => {
-        const x = Math.max(0, Math.min(locationX, sliderWidth));
-        const raw = min + (x / sliderWidth) * (max - min);
-        const stepped = Math.round(raw / step) * step;
-        onChange(Math.max(min, Math.min(max, +stepped.toFixed(1))));
-    };
-
-    const pan = useRef(
-        PanResponder.create({
-            onStartShouldSetPanResponder: () => true,
-            onMoveShouldSetPanResponder: () => true,
-            onPanResponderGrant: (e) => handle(e.nativeEvent.locationX),
-            onPanResponderMove: (e) => handle(e.nativeEvent.locationX),
-        })
-    ).current;
-
-    return (
-        <View style={{ paddingVertical: 8 }}>
-            <View style={{ height: 36, justifyContent: 'center' }} {...pan.panHandlers}>
-                <View style={{ height: 6, backgroundColor: COLORS.purple200, borderRadius: 3, width: sliderWidth }}>
-                    <View style={{ height: 6, width: `${pct * 100}%`, backgroundColor: COLORS.primary, borderRadius: 3 }} />
-                </View>
-                <View
-                    pointerEvents="none"
-                    style={{
-                        position: 'absolute', left: pct * sliderWidth - 14,
-                        width: 28, height: 28, borderRadius: 14,
-                        backgroundColor: COLORS.surface, borderWidth: 3, borderColor: COLORS.primary,
-                        shadowColor: COLORS.primary, shadowOpacity: 0.3, shadowRadius: 6, elevation: 4,
-                    }}
-                />
-            </View>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', width: sliderWidth, marginTop: 2 }}>
-                {[0, 0.5, 1, 1.5, 2].map(v => (
-                    <Text key={v} style={{ fontSize: 10, color: COLORS.subtext }}>{v}</Text>
-                ))}
-            </View>
-        </View>
-    );
-};
-
-// ─── Goal Modal (set / update) ────────────────────────────────────────────────
-const GoalModal = ({
-    visible, mode, onClose, onSave, existing, latestWeight,
-}: {
-    visible: boolean;
-    mode: 'new' | 'edit';
-    onClose: () => void;
-    onSave: (current: number, target: number, weeklyRate: number) => void;
-    existing: GoalConfig | null;
-    latestWeight: number;
-}) => {
-    const [curW, setCurW] = useState('');
-    const [targetW, setTargetW] = useState('');
-    const [rate, setRate] = useState(0.5);
-    const [error, setError] = useState<string | null>(null);
-
-    useEffect(() => {
-        if (visible) {
-            setCurW(latestWeight > 0 ? String(latestWeight) : '');
-            setTargetW(mode === 'edit' && existing ? String(existing.target) : '');
-            setRate(existing?.weeklyRate || 0.5);
-            setError(null);
-        }
-    }, [visible, mode, existing, latestWeight]);
-
-    const cur = parseFloat(curW);
-    const target = parseFloat(targetW);
-    const valid = !isNaN(cur) && !isNaN(target) && cur > 0 && target > 0;
-    const direction: GoalDirection = valid && target > cur ? 'gain' : 'lose';
-    const toChange = valid ? Math.abs(cur - target) : 0;
-    const weeksEst = rate > 0 && toChange > 0 ? Math.ceil(toChange / rate) : 0;
-    const etaDate = weeksEst > 0 ? new Date(Date.now() + weeksEst * 7 * DAY_MS) : null;
-
-    const handleSave = () => {
-        if (isNaN(cur) || cur <= 0 || cur > 500) { setError('Enter a valid current weight (e.g. 76.0).'); return; }
-        if (isNaN(target) || target <= 0 || target > 500) { setError('Enter a valid target weight (e.g. 70.0).'); return; }
-        if (Math.abs(cur - target) < 0.1) { setError('Target must be different from your current weight.'); return; }
-        setError(null);
-        onSave(round1(cur), round1(target), rate);
-    };
-
-    return (
-        <BottomSheet visible={visible} onClose={onClose} sheetStyle={st.goalSheet}>
-            <View style={st.logHeader}>
-                <View style={st.logIconWrap}>
-                    <Ionicons name="flag-outline" size={22} color={COLORS.primary} />
-                </View>
-                <Text style={st.logTitle}>{mode === 'edit' ? 'Update Goal' : 'Set New Goal'}</Text>
-                <TouchableOpacity onPress={onClose} style={st.logClose}>
-                    <Ionicons name="close" size={22} color={COLORS.subtext} />
-                </TouchableOpacity>
-            </View>
-
-            <View style={st.logInputGroup}>
-                <Text style={st.logLabel}>Current Weight</Text>
-                <View style={st.logInputRow}>
-                    <TextInput
-                        style={st.logInput} value={curW} onChangeText={t => { setCurW(t); setError(null); }}
-                        keyboardType="decimal-pad" placeholder="e.g. 76.0" placeholderTextColor={COLORS.muted}
-                    />
-                    <View style={st.logUnit}><Text style={st.logUnitText}>kg</Text></View>
-                </View>
-            </View>
-
-            <View style={st.logInputGroup}>
-                <Text style={st.logLabel}>Target Weight</Text>
-                <View style={st.logInputRow}>
-                    <TextInput
-                        style={st.logInput} value={targetW} onChangeText={t => { setTargetW(t); setError(null); }}
-                        keyboardType="decimal-pad" placeholder="e.g. 70.0" placeholderTextColor={COLORS.muted}
-                        autoFocus={mode === 'new'}
-                    />
-                    <View style={st.logUnit}><Text style={st.logUnitText}>kg</Text></View>
-                </View>
-            </View>
-
-            <View style={st.logInputGroup}>
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                    <Text style={st.logLabel}>Target {direction === 'gain' ? 'Gain' : 'Loss'} Per Week</Text>
-                    <View style={st.sliderValueBadge}>
-                        <Text style={st.sliderValueText}>{rate.toFixed(1)} kg / week</Text>
-                    </View>
-                </View>
-                <SimpleSlider value={rate} min={0.1} max={2} step={0.1} onChange={setRate} />
-            </View>
-
-            {valid && toChange >= 0.1 && weeksEst > 0 && etaDate && (
-                <View style={st.estimateBox}>
-                    <Ionicons name="time-outline" size={16} color={COLORS.primary} />
-                    <Text style={st.estimateText}>
-                        {direction === 'gain' ? 'Gain' : 'Lose'} <Text style={st.estimateStrong}>{round1(toChange)} kg</Text> in about{' '}
-                        <Text style={st.estimateStrong}>{weeksEst} week{weeksEst !== 1 ? 's' : ''}</Text> · around {fmtShort(etaDate.getTime())}
-                    </Text>
-                </View>
-            )}
-
-            {mode === 'edit' && existing && (
-                <Text style={st.goalNote}>
-                    Progress keeps counting from {fmtShort(existing.startDate)} ({existing.startWeight} kg). Use Reset Goal to start fresh.
-                </Text>
-            )}
-
-            {error && (
-                <View style={st.errorBox}>
-                    <Ionicons name="alert-circle" size={16} color={COLORS.red} />
-                    <Text style={st.errorText}>{error}</Text>
-                </View>
-            )}
-
-            <TouchableOpacity style={st.logSaveBtn} onPress={handleSave}>
-                <Text style={st.logSaveBtnText}>{mode === 'edit' ? 'Save Goal' : 'Start Goal'}</Text>
-            </TouchableOpacity>
-        </BottomSheet>
-    );
-};
-
 // ─── Log Weight Modal (FAB) ───────────────────────────────────────────────────
 const LogWeightModal = ({
     visible, onClose, onSave, initialValue,
@@ -714,15 +535,13 @@ const PhotoViewerModal = ({
 export default function WeightTrackerScreen() {
   useTheme();
     const router = useRouter();
-    const { weekData, todayData, updateTracker, updateGoals, DAILY_GOALS } = useApp();
+    const { weekData, todayData, updateTracker, DAILY_GOALS, goalPlan } = useApp();
 
     const [tab, setTab] = useState<'weight' | 'bodyfat'>('weight');
     const [entries, setEntries] = useState<WeightEntry[]>([]);
     const [goalCfg, setGoalCfg] = useState<GoalConfig | null>(null);
     const [cfgLoaded, setCfgLoaded] = useState(false);
     const [showLog, setShowLog] = useState(false);
-    const [goalModal, setGoalModal] = useState<'new' | 'edit' | null>(null);
-    const [showMenu, setShowMenu] = useState(false);
     const [photoViewIdx, setPhotoViewIdx] = useState<number | null>(null);
 
     const goalWeight: number | undefined = DAILY_GOALS.weightGoal ?? undefined;
@@ -859,32 +678,9 @@ export default function WeightTrackerScreen() {
     // Every photo across entries, newest first, for the full-screen viewer.
     const slides: PhotoSlide[] = [...entries].reverse().flatMap(e => photosOf(e).map(uri => ({ uri, weight: e.weight, date: e.date })));
 
-    const handleSaveGoal = async (cur: number, target: number, rate: number) => {
-        const fresh = goalModal === 'new' || !goalCfg || !goalCfg.startWeight || !!goalCfg.reachedAt;
-        const today = new Date().toDateString();
-        const cfg: GoalConfig = fresh
-            ? { target, weeklyRate: rate, startWeight: cur, startDate: today, reachedAt: null }
-            : { ...goalCfg!, target, weeklyRate: rate, reachedAt: null };
-        await recordToday(cur);
-        await persistGoalCfg(cfg);
-        updateGoals({ weightGoal: target });
-        setGoalModal(null);
-        toast('success', fresh ? 'Goal started' : 'Goal updated', `Target ${target} kg`);
-    };
-
-    const handleResetGoal = () => {
-        setShowMenu(false);
-        confirmAction(
-            'Reset goal?',
-            'Your target and progress baseline will be cleared. Weight entries are kept.',
-            'Reset',
-            async () => {
-                await persistGoalCfg(null);
-                updateGoals({ weightGoal: undefined });
-                toast('info', 'Goal reset', 'Set a new goal whenever you are ready.');
-            },
-        );
-    };
+    // The weight goal is part of the plan; it is changed only by redoing the plan.
+    const openPlan = () => router.push('/goal-setup');
+    const maintaining = goalPlan?.goal === 'maintain';
 
     // ── Render ────────────────────────────────────────────────────────────────
     return (
@@ -900,44 +696,11 @@ export default function WeightTrackerScreen() {
                     <Text style={st.headerTitle}>Weight Tracker</Text>
                     <Text style={st.headerTagline}>Track progress toward your goal</Text>
                 </View>
-                <TouchableOpacity style={st.moreBtn} onPress={() => setShowMenu(true)}>
-                    <Ionicons name="ellipsis-vertical" size={20} color={COLORS.text} />
-                </TouchableOpacity>
             </View>
             <View style={st.headerBorder}>
                 <View style={st.headerLineLight} />
                 <View style={st.headerLineDark} />
             </View>
-
-            {/* 3-dot menu */}
-            <Modal transparent animationType="fade" visible={showMenu} onRequestClose={() => setShowMenu(false)}>
-                <TouchableOpacity style={st.menuOverlay} activeOpacity={1} onPress={() => setShowMenu(false)}>
-                    <View style={st.menuBox}>
-                        {hasGoal ? (
-                            <>
-                                <TouchableOpacity style={st.menuItem} onPress={() => { setShowMenu(false); setGoalModal('edit'); }}>
-                                    <Ionicons name="flag-outline" size={18} color={COLORS.text} />
-                                    <Text style={st.menuItemText}>Update Goal</Text>
-                                </TouchableOpacity>
-                                <TouchableOpacity style={st.menuItem} onPress={() => { setShowMenu(false); setGoalModal('new'); }}>
-                                    <Ionicons name="refresh-outline" size={18} color={COLORS.text} />
-                                    <Text style={st.menuItemText}>Start New Goal</Text>
-                                </TouchableOpacity>
-                                <View style={st.menuDivider} />
-                                <TouchableOpacity style={st.menuItem} onPress={handleResetGoal}>
-                                    <Ionicons name="trash-outline" size={18} color={COLORS.red} />
-                                    <Text style={[st.menuItemText, { color: COLORS.red }]}>Reset Goal</Text>
-                                </TouchableOpacity>
-                            </>
-                        ) : (
-                            <TouchableOpacity style={st.menuItem} onPress={() => { setShowMenu(false); setGoalModal('new'); }}>
-                                <Ionicons name="flag-outline" size={18} color={COLORS.text} />
-                                <Text style={st.menuItemText}>Set Goal</Text>
-                            </TouchableOpacity>
-                        )}
-                    </View>
-                </TouchableOpacity>
-            </Modal>
 
             <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 100 }}>
 
@@ -962,23 +725,22 @@ export default function WeightTrackerScreen() {
                         {latestEntry && <Text style={st.infoSub}>Last: {fmtShort(latestEntry.date)}</Text>}
                     </View>
 
-                    <TouchableOpacity
-                        style={st.infoBox}
-                        onPress={() => setGoalModal(hasGoal ? 'edit' : 'new')}
-                        activeOpacity={0.75}
-                    >
+                    <View style={st.infoBox}>
                         <Text style={st.infoBoxLabel}>Target Weight</Text>
                         {hasGoal ? (
                             <Text style={[st.infoBoxValue, { color: COLORS.primary }]}>{goalWeight} kg</Text>
+                        ) : maintaining ? (
+                            <Text style={[st.infoBoxValue, { color: COLORS.primary }]}>{goalPlan!.weightKg} kg</Text>
                         ) : (
-                            <Text style={[st.infoBoxValue, { color: COLORS.subtext, fontSize: 14 }]}>Tap to set</Text>
+                            <Text style={[st.infoBoxValue, { color: COLORS.subtext, fontSize: 14 }]}>Not set</Text>
                         )}
+                        {maintaining && !hasGoal && <Text style={st.infoSub}>Maintain within ±1 kg</Text>}
                         {hasGoal && !reached && (
                             <Text style={st.infoSub}>{remaining.toFixed(1)} kg to {direction === 'gain' ? 'gain' : 'go'}</Text>
                         )}
                         {hasGoal && reached && <Text style={[st.infoSub, { color: COLORS.green }]}>🎉 Reached!</Text>}
                         {hasGoal && <Text style={st.infoSub}>From {startWeight} kg · {fmtShort(goalCfg!.startDate)}</Text>}
-                    </TouchableOpacity>
+                    </View>
                 </View>
 
                 {/* Progress / success card */}
@@ -994,12 +756,9 @@ export default function WeightTrackerScreen() {
                                 {' '}({startWeight} → {goalWeight} kg) in <Text style={st.successStrong}>{daysSinceStart} day{daysSinceStart !== 1 ? 's' : ''}</Text>.
                             </Text>
                             <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
-                                <TouchableOpacity style={st.successBtn} onPress={() => setGoalModal('new')}>
+                                <TouchableOpacity style={st.successBtn} onPress={openPlan}>
                                     <Ionicons name="flag" size={15} color={COLORS.white} />
-                                    <Text style={st.successBtnText}>Set new goal</Text>
-                                </TouchableOpacity>
-                                <TouchableOpacity style={st.successGhostBtn} onPress={handleResetGoal}>
-                                    <Text style={st.successGhostText}>Reset</Text>
+                                    <Text style={st.successBtnText}>Plan next goal</Text>
                                 </TouchableOpacity>
                             </View>
                         </View>
@@ -1064,12 +823,21 @@ export default function WeightTrackerScreen() {
                                     </View>
                                 </>
                             ) : (
-                                <View>
-                                    <Text style={{ fontSize: 14, color: COLORS.subtext }}>No goal set yet</Text>
-                                    <TouchableOpacity onPress={() => setGoalModal('new')} style={[st.logSaveBtn, { marginTop: 10, height: 38 }]}>
-                                        <Text style={[st.logSaveBtnText, { fontSize: 14 }]}>Set a Goal</Text>
-                                    </TouchableOpacity>
-                                </View>
+                                maintaining ? (
+                                    <View>
+                                        <Text style={{ fontSize: 15, fontWeight: '700', color: COLORS.text }}>Maintaining {goalPlan!.weightKg} kg</Text>
+                                        <Text style={{ fontSize: 13, color: COLORS.subtext, marginTop: 4, lineHeight: 18 }}>
+                                            Your plan keeps your weight steady. Log weekly to stay within about 1 kg.
+                                        </Text>
+                                    </View>
+                                ) : (
+                                    <View>
+                                        <Text style={{ fontSize: 14, color: COLORS.subtext }}>No weight goal yet</Text>
+                                        <TouchableOpacity onPress={openPlan} style={[st.logSaveBtn, { marginTop: 10, height: 38 }]}>
+                                            <Text style={[st.logSaveBtnText, { fontSize: 14 }]}>Set up your plan</Text>
+                                        </TouchableOpacity>
+                                    </View>
+                                )
                             )}
                         </View>
                     </View>
@@ -1204,15 +972,6 @@ export default function WeightTrackerScreen() {
                 onClose={() => setShowLog(false)}
                 onSave={handleSaveLog}
                 initialValue={latestWeight > 0 ? latestWeight : undefined}
-            />
-
-            <GoalModal
-                visible={goalModal !== null}
-                mode={goalModal ?? 'new'}
-                onClose={() => setGoalModal(null)}
-                onSave={handleSaveGoal}
-                existing={hasGoal ? goalCfg : null}
-                latestWeight={latestWeight}
             />
         </SafeAreaView>
     );

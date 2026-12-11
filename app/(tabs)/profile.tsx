@@ -1,6 +1,7 @@
 import { themedColors, themedStyles } from '@/constants/theme';
 import { useTheme } from '@/context/ThemeContext';
-import { calcMealMacros, caloriesFromMacros, distributeMealBudgets } from '@/constants/mealMacros';
+import { distributeMealBudgets } from '@/constants/mealMacros';
+import { ACTIVITY_META, describeWeightGoal, fmtCal } from '@/constants/goalPlan';
 import { MealConfig, useApp } from '@/context/AppContext';
 import { describeAIConfig, getAIConfig, loadAIConfig } from '@/services/aiConfig';
 import BottomSheet from '@/components/bottom-sheet';
@@ -39,69 +40,18 @@ const SettingRow = ({ icon, title, sub, onPress }: any) => (
   </TouchableOpacity>
 );
 
-// ── Generic Input Modal ──
-const InputModal = ({ visible, title, fields, onSave, onClose, footer, derive }: {
-  visible: boolean;
-  title: string;
-  fields: { key: string; label: string; value: string; unit?: string }[];
-  onSave: (values: Record<string, string>) => void;
-  onClose: () => void;
-  /** Optional live hint rendered below the inputs, given the current values. */
-  footer?: (values: Record<string, string>) => React.ReactNode;
-  /**
-   * Optional: when a field changes, return other fields to update alongside it
-   * (e.g. recalculate macros when calories change).
-   */
-  derive?: (key: string, value: string, values: Record<string, string>) => Record<string, string> | void;
-}) => {
-  const [values, setValues] = useState<Record<string, string>>(
-    Object.fromEntries(fields.map(f => [f.key, f.value]))
-  );
-
-  const handleChange = (key: string, value: string) => {
-    setValues(prev => {
-      const next = { ...prev, [key]: value };
-      const extra = derive?.(key, value, next);
-      return extra ? { ...next, ...extra } : next;
-    });
-  };
-
-  React.useEffect(() => {
-    if (visible) {
-      setValues(Object.fromEntries(fields.map(f => [f.key, f.value])));
-    }
-  }, [visible]);
-
-  return (
-    <BottomSheet visible={visible} onClose={onClose}>
-          <Text style={styles.modalTitle}>{title}</Text>
-          {fields.map(f => (
-            <View key={f.key} style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>{f.label}</Text>
-              <View style={styles.inputRow}>
-                <TextInput
-                  style={styles.modalInput}
-                  value={values[f.key]}
-                  onChangeText={v => handleChange(f.key, v)}
-                  keyboardType="numeric"
-                  selectTextOnFocus
-                />
-                {f.unit ? <Text style={styles.unitText}>{f.unit}</Text> : null}
-              </View>
-            </View>
-          ))}
-          {footer ? footer(values) : null}
-          <View style={styles.modalBtns}>
-            <TouchableOpacity style={styles.modalCancel} onPress={onClose}>
-              <Text style={styles.modalCancelText}>Cancel</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.modalSave} onPress={() => { onSave(values); onClose(); }}>
-              <Text style={styles.modalSaveText}>Save</Text>
-            </TouchableOpacity>
-          </View>
-    </BottomSheet>
-  );
-};
+/** Read-only row: plan values are derived, so they have no edit arrow. */
+const InfoRow = ({ icon, title, sub }: { icon: string; title: string; sub: string }) => (
+  <View style={styles.settingRow}>
+    <View style={styles.settingIcon}>
+      <Ionicons name={icon as any} size={20} color={COLORS.subtext} />
+    </View>
+    <View style={{ flex: 1, marginLeft: 12 }}>
+      <Text style={styles.settingTitle}>{title}</Text>
+      <Text style={styles.settingSub}>{sub}</Text>
+    </View>
+  </View>
+);
 
 // ── Meal Settings Modal ──
 const MealSettingsModal = ({ visible, configs, dailyCalories, onSave, onClose }: {
@@ -366,7 +316,7 @@ export default function ProfileScreen() {
   const { isDark, preference } = useTheme();
   const router = useRouter();
   const {
-    DAILY_GOALS, updateGoals,
+    DAILY_GOALS, goalPlan,
     mealConfigs, updateMealConfigs,
     updateProfile, profileName: globalName, profileImage: globalImage
   } = useApp();
@@ -457,22 +407,75 @@ export default function ProfileScreen() {
           <ThemeSlider />
         </View>
 
+        {/* ── Your plan: every goal below is calculated from it ── */}
+        <Text style={styles.sectionTitle}>Your Plan</Text>
+        {goalPlan ? (
+          <View style={styles.card}>
+            <InfoRow
+              icon="person-outline"
+              title="Body"
+              sub={`${goalPlan.sex === 'male' ? 'Male' : 'Female'} • ${goalPlan.age} yrs • ${goalPlan.heightCm} cm • ${goalPlan.weightKg} kg • ${ACTIVITY_META[goalPlan.activity].label}`}
+            />
+            <View style={styles.divider} />
+            <InfoRow icon="speedometer-outline" title="Maintenance" sub={`${fmtCal(goalPlan.maintenance)} Cal/day before workouts`} />
+            <View style={styles.divider} />
+            <InfoRow
+              icon="flag-outline"
+              title="Weight Goal"
+              sub={describeWeightGoal(goalPlan) + (goalPlan.targetDate
+                ? ` • by ${new Date(goalPlan.targetDate).toLocaleDateString('en', { day: 'numeric', month: 'short', year: 'numeric' })}`
+                : '')}
+            />
+            <View style={styles.divider} />
+            <InfoRow
+              icon="restaurant-outline"
+              title="Calorie & Macro Goals"
+              sub={`${DAILY_GOALS.calories} Cal • P ${DAILY_GOALS.protein}g • C ${DAILY_GOALS.carbs}g • F ${DAILY_GOALS.fats}g • Fi ${DAILY_GOALS.fibre}g`}
+            />
+            <View style={styles.divider} />
+            <InfoRow icon="flame-outline" title="Workout Calorie Goal" sub={`${DAILY_GOALS.workout} cal`} />
+            <View style={styles.divider} />
+            <InfoRow icon="leaf-outline" title="Vitamin & Mineral Targets" sub={`Set for a ${goalPlan.age}-year-old ${goalPlan.sex}`} />
+            <TouchableOpacity style={styles.redoBtn} onPress={() => router.push('/goal-setup')} activeOpacity={0.75}>
+              <Ionicons name="refresh" size={16} color={COLORS.primary} />
+              <Text style={styles.redoText}>Redo plan from scratch</Text>
+            </TouchableOpacity>
+            <Text style={styles.planNote}>Planned on {goalPlan.createdAt.slice(4)}. Redo it when your weight or routine changes.</Text>
+          </View>
+        ) : (
+          <View style={styles.card}>
+            <View style={styles.setupBox}>
+              <View style={styles.setupIcon}>
+                <Ionicons name="sparkles" size={22} color={COLORS.primary} />
+              </View>
+              <Text style={styles.setupTitle}>Set up your plan</Text>
+              <Text style={styles.setupSub}>
+                Answer a few questions and your calorie, macro, workout and weight goals are calculated together.
+              </Text>
+              <TouchableOpacity style={styles.setupBtn} onPress={() => router.push('/goal-setup')} activeOpacity={0.8}>
+                <Text style={styles.setupBtnText}>Start</Text>
+                <Ionicons name="arrow-forward" size={16} color={COLORS.white} />
+              </TouchableOpacity>
+            </View>
+            <View style={styles.divider} />
+            <InfoRow
+              icon="restaurant-outline"
+              title="Calorie & Macro Goals"
+              sub={`Default • ${DAILY_GOALS.calories} Cal • P ${DAILY_GOALS.protein}g • C ${DAILY_GOALS.carbs}g • F ${DAILY_GOALS.fats}g • Fi ${DAILY_GOALS.fibre}g`}
+            />
+            <View style={styles.divider} />
+            <InfoRow icon="flame-outline" title="Workout Calorie Goal" sub={`Default • ${DAILY_GOALS.workout} cal`} />
+          </View>
+        )}
+
+        {/* Meals are the one part edited on its own; budgets always sum to the plan's calories */}
         <View style={styles.card}>
-          <SettingRow
-            icon="restaurant-outline"
-            title="Calorie & Macro Goals"
-            sub={`${DAILY_GOALS.calories} Cal • P ${DAILY_GOALS.protein}g • C ${DAILY_GOALS.carbs}g • F ${DAILY_GOALS.fats}g • Fi ${DAILY_GOALS.fibre}g`}
-            onPress={() => setActiveModal('nutrition')}
-          />
-          <View style={styles.divider} />
           <SettingRow
             icon="cafe-outline"
             title="Meals & Schedule"
             sub={`${enabledCount} meals active • ${enabledNames}`}
             onPress={() => setActiveModal('meals')}
           />
-          <View style={styles.divider} />
-          <SettingRow icon="flame-outline" title="Workout Calorie Goal" sub={`${DAILY_GOALS.workout} cal`} onPress={() => setActiveModal('workout')} />
         </View>
 
         <View style={styles.card}>
@@ -486,69 +489,6 @@ export default function ProfileScreen() {
 
         <View style={{ height: 110 }} />
       </ScrollView>
-
-      {/* ── Calorie & Macro Goals Modal ── */}
-      <InputModal
-        visible={activeModal === 'nutrition'}
-        title="Calorie & Macro Goals"
-        fields={[
-          { key: 'calories', label: 'Daily Calorie Budget', value: DAILY_GOALS.calories.toString(), unit: 'Cal' },
-          { key: 'protein', label: 'Protein', value: DAILY_GOALS.protein.toString(), unit: 'g' },
-          { key: 'carbs', label: 'Carbs', value: DAILY_GOALS.carbs.toString(), unit: 'g' },
-          { key: 'fats', label: 'Fats', value: DAILY_GOALS.fats.toString(), unit: 'g' },
-          { key: 'fibre', label: 'Fibre', value: DAILY_GOALS.fibre.toString(), unit: 'g' },
-        ]}
-        onSave={(v) => {
-          const calories = parseInt(v.calories) || DAILY_GOALS.calories;
-          const macros = {
-            protein: parseInt(v.protein) || DAILY_GOALS.protein,
-            carbs: parseInt(v.carbs) || DAILY_GOALS.carbs,
-            fats: parseInt(v.fats) || DAILY_GOALS.fats,
-            fibre: parseInt(v.fibre) || DAILY_GOALS.fibre,
-          };
-          const macrosChanged = (Object.keys(macros) as (keyof typeof macros)[]).some(k => macros[k] !== DAILY_GOALS[k]);
-          // Only calories changed → macros & meal portions scale proportionally (handled in context).
-          // Any macro edited → save exactly what was typed.
-          updateGoals(macrosChanged ? { calories, ...macros } : { calories });
-        }}
-        onClose={() => setActiveModal(null)}
-        derive={(key, value) => {
-          // Typing a new calorie budget recalculates the macros live, keeping the
-          // current protein/carb/fat split. The macro fields stay editable after.
-          if (key !== 'calories') return;
-          const cal = parseInt(value);
-          if (!cal || cal <= 0) return;
-          const base = DAILY_GOALS.calories > 0
-            ? DAILY_GOALS
-            : { ...DAILY_GOALS, ...calcMealMacros(cal) };
-          const r = DAILY_GOALS.calories > 0 ? cal / DAILY_GOALS.calories : 1;
-          return {
-            protein: String(Math.round(base.protein * r)),
-            carbs: String(Math.round(base.carbs * r)),
-            fats: String(Math.round(base.fats * r)),
-            fibre: String(Math.round(base.fibre * r)),
-          };
-        }}
-        footer={(v) => {
-          const calories = parseInt(v.calories) || 0;
-          const implied = caloriesFromMacros({
-            protein: parseInt(v.protein) || 0,
-            carbs: parseInt(v.carbs) || 0,
-            fats: parseInt(v.fats) || 0,
-          });
-          const gap = implied - calories;
-          const off = calories > 0 && Math.abs(gap) > calories * 0.05;
-          return (
-            <Text style={[styles.footerHint, off && { color: '#D97706' }]}>
-              ≈ {implied} Cal from these macros (4/4/9 per g){off ? ` — ${gap > 0 ? '+' : ''}${gap} Cal vs budget` : ' — matches budget'}.
-              {' '}Macros auto-fill from the budget; edit any of them to fine-tune. Meal portions scale to the new total.
-            </Text>
-          );
-        }}
-      />
-
-      {/* ── Steps/Workout/Water/Sleep Modals ── */}
-      <InputModal visible={activeModal === 'workout'} title="Workout Calorie Goal" fields={[{ key: 'workout', label: 'Calories to Burn', value: DAILY_GOALS.workout.toString(), unit: 'cal' }]} onSave={(v) => { const w = parseInt(v.workout); if (w > 0) updateGoals({ workout: w }); }} onClose={() => setActiveModal(null)} />
 
       {/* ── Meal Settings Modal ── */}
       <MealSettingsModal
@@ -765,4 +705,19 @@ const styles = themedStyles(() => StyleSheet.create({
     paddingHorizontal: 14, fontSize: 14, color: COLORS.text, backgroundColor: COLORS.surface2,
   },
   addBtn: { width: 44, height: 44, borderRadius: 12, backgroundColor: COLORS.green, alignItems: 'center', justifyContent: 'center' },
+
+  // Plan card
+  redoBtn: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
+    marginHorizontal: 14, marginTop: 6, paddingVertical: 12, borderRadius: 12,
+    borderWidth: 1.5, borderColor: COLORS.purple300, backgroundColor: COLORS.tint,
+  },
+  redoText: { fontSize: 14, fontWeight: '700', color: COLORS.primary },
+  planNote: { fontSize: 11, color: COLORS.subtext, textAlign: 'center', marginTop: 8, marginBottom: 14, marginHorizontal: 14 },
+  setupBox: { alignItems: 'center', padding: 18 },
+  setupIcon: { width: 46, height: 46, borderRadius: 23, backgroundColor: COLORS.lightPurple, alignItems: 'center', justifyContent: 'center' },
+  setupTitle: { fontSize: 16, fontWeight: '800', color: COLORS.text, marginTop: 10 },
+  setupSub: { fontSize: 13, color: COLORS.subtext, textAlign: 'center', lineHeight: 19, marginTop: 4 },
+  setupBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 14, paddingHorizontal: 22, paddingVertical: 11, borderRadius: 22, backgroundColor: COLORS.primary },
+  setupBtnText: { fontSize: 14, fontWeight: '700', color: COLORS.white },
 }));

@@ -1,4 +1,6 @@
+import type { GoalPlan } from '@/constants/goalPlan';
 import { calcMealMacros, distributeMealBudgets } from '@/constants/mealMacros';
+import { DEFAULT_MICRO_GOALS, microGoalsFor } from '@/constants/microGoals';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, ReactNode, useContext, useEffect, useRef, useState } from 'react';
 
@@ -83,6 +85,10 @@ interface AppContextType {
   weekData: Record<string, DayData>;
   streakData: StreakData;
   DAILY_GOALS: GoalsType;
+  /** The saved goal plan every daily target is derived from, or null before setup. */
+  goalPlan: GoalPlan | null;
+  /** Daily micronutrient targets (from the plan's sex and age once set). */
+  microGoals: Record<string, number>;
   mealConfigs: MealConfig[];
   foodPreferences: FoodPreferences;
   profileName: string;
@@ -101,6 +107,8 @@ interface AppContextType {
   removeFoodFromMeal: (mealName: string, itemId: string) => void;
   updateTracker: (key: string, value: any, date?: Date) => void;
   updateGoals: (newGoals: Partial<GoalsType>) => void;
+  /** Save a plan: sets calorie, macro, workout and weight goals, meal split and weight baseline together. */
+  applyGoalPlan: (plan: GoalPlan) => Promise<void>;
   updateMealConfigs: (configs: MealConfig[]) => void;
   updateFoodPreferences: (prefs: Partial<FoodPreferences>) => void;
   updateProfile: (name: string, image: string | null) => void;
@@ -158,6 +166,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
   const [todayData, setTodayData] = useState<DayData>(getInitialDayData());
   const [weekData, setWeekData] = useState<Record<string, DayData>>({});
   const [goals, setGoals] = useState<GoalsType>(DEFAULT_GOALS);
+  const [goalPlan, setGoalPlan] = useState<GoalPlan | null>(null);
   const [mealConfigs, setMealConfigs] = useState<MealConfig[]>(DEFAULT_MEAL_CONFIGS);
   const [foodPreferences, setFoodPreferences] = useState<FoodPreferences>(DEFAULT_FOOD_PREFS);
   const [profileName, setProfileName] = useState<string>('Hero');
@@ -351,6 +360,42 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     await AsyncStorage.setItem('daily_goals', JSON.stringify(updated)).catch(() => { });
   };
 
+  const applyGoalPlan = async (plan: GoalPlan) => {
+    const updated: GoalsType = {
+      ...goals,
+      calories: plan.calories,
+      protein: plan.protein,
+      carbs: plan.carbs,
+      fats: plan.fats,
+      fibre: plan.fibre,
+      workout: plan.workout,
+      weightGoal: plan.goal === 'maintain' ? undefined : plan.targetWeightKg,
+    };
+    setGoals(updated);
+    setGoalPlan(plan);
+    // Meals keep their share of the day and are re-summed to the new budget.
+    persistMealConfigs(distributeMealBudgets(plan.calories, mealConfigs));
+    // The weight entered in the plan is today's weight and the tracker's baseline.
+    updateTracker('weight', plan.weightKg, new Date());
+    try {
+      await AsyncStorage.setItem('daily_goals', JSON.stringify(updated));
+      await AsyncStorage.setItem('goal_plan', JSON.stringify(plan));
+      if (plan.goal === 'maintain') {
+        await AsyncStorage.removeItem('@weight_goal_config');
+      } else {
+        await AsyncStorage.setItem('@weight_goal_config', JSON.stringify({
+          target: plan.targetWeightKg,
+          weeklyRate: plan.effectiveRateKg,
+          startWeight: plan.weightKg,
+          startDate: plan.createdAt,
+          reachedAt: null,
+        }));
+      }
+    } catch (e) {
+      console.error('[AppContext] Failed to save goal plan', e);
+    }
+  };
+
   const updateMealConfigs = async (configs: MealConfig[]) => {
     // Respect the budgets as given when they already add up to the daily goal;
     // otherwise scale them proportionally so the meals always sum to the goal.
@@ -465,6 +510,8 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
         } else if (loadedGoals.calories !== DEFAULT_GOALS.calories) {
           setMealConfigs(distributeMealBudgets(loadedGoals.calories, DEFAULT_MEAL_CONFIGS));
         }
+        const storedPlan = await AsyncStorage.getItem('goal_plan');
+        if (storedPlan) setGoalPlan(JSON.parse(storedPlan));
         const storedPrefs = await AsyncStorage.getItem('food_preferences');
         if (storedPrefs) setFoodPreferences(JSON.parse(storedPrefs));
         const storedName = await AsyncStorage.getItem('@profile_name');
@@ -477,15 +524,18 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     loadWeekData();
   }, []);
 
+  const microGoals = goalPlan ? microGoalsFor(goalPlan.sex, goalPlan.age) : DEFAULT_MICRO_GOALS;
+
   return (
     <AppContext.Provider value={{
       todayData, weekData, streakData, DAILY_GOALS: goals,
+      goalPlan, microGoals,
       mealConfigs, foodPreferences,
       profileName, profileImage,
       selectedDate, setSelectedDate, getDateData, getMealBudget,
       getTotalCalories, getTotalMacros, getTotalMicros,
       addFoodToMeal, addMultipleFoodsToMeal, updateFoodInMeal, removeFoodFromMeal, updateTracker, updateGoals,
-      updateMealConfigs, updateFoodPreferences, updateProfile,
+      updateMealConfigs, updateFoodPreferences, updateProfile, applyGoalPlan,
     }}>
       {children}
     </AppContext.Provider>

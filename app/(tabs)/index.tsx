@@ -328,7 +328,7 @@ export default function HomeScreen() {
     DAILY_GOALS, getTotalCalories, getTotalMacros,
     todayData, updateTracker, removeFoodFromMeal, mealConfigs,
     selectedDate, setSelectedDate, getDateData, streakData,
-    profileName, profileImage, updateGoals,
+    profileName, profileImage,
   } = useApp();
 
   const [healthScore, setHealthScore] = useState<number | null>(null);
@@ -505,11 +505,10 @@ export default function HomeScreen() {
           iconColor: '#6366F1',
           fields: [
             { key: 'current', label: 'Current Weight', placeholder: 'e.g. 72.5', unit: 'kg' },
-            { key: 'goal', label: 'Goal Weight', placeholder: 'e.g. 70', unit: 'kg' },
           ],
+          // The weight goal comes from the plan (Profile → Your Plan), not from here.
           onSave: (vals) => {
             if (vals.current) updateTracker('weight', parseFloat(vals.current));
-            if (vals.goal) updateGoals({ weightGoal: parseFloat(vals.goal) });
           },
         };
       case 'workout':
