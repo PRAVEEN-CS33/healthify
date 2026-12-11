@@ -371,19 +371,19 @@ export default function ProfileScreen() {
       <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
 
         <TouchableOpacity style={[styles.card, styles.profileCard]} onPress={() => setActiveModal('editprofile')} activeOpacity={0.75}>
-          {/* Same light-grey ringed circle as the other row icons, photo inside */}
-          <View style={styles.settingIcon}>
+          {/* Photo centred, name and hint centred below it */}
+          <View style={[styles.avatar, styles.avatarLarge]}>
             {profileImage ? (
-              <Image source={{ uri: profileImage }} style={styles.avatarImageSm} />
+              <Image source={{ uri: profileImage }} style={styles.avatarImageLarge} />
             ) : (
-              <DefaultAvatar size={28} />
+              <DefaultAvatar size={86} />
             )}
+            <View style={styles.avatarEditBadge}>
+              <Ionicons name="pencil" size={12} color={COLORS.surface} />
+            </View>
           </View>
-          <View style={{ flex: 1, minWidth: 0, marginLeft: 12 }}>
-            <Text style={styles.profileName} numberOfLines={1}>{profileName}</Text>
-            <Text style={styles.profileSub}>Tap to edit name &amp; photo</Text>
-          </View>
-          <Ionicons name="chevron-forward" size={20} color={COLORS.subtext} />
+          <Text style={styles.profileName} numberOfLines={1}>{profileName}</Text>
+          <Text style={styles.profileSub}>Tap to edit name &amp; photo</Text>
         </TouchableOpacity>
 
         {/* Theme: light · system · dark */}
@@ -533,18 +533,17 @@ const styles = themedStyles(() => StyleSheet.create({
   headerSub: { fontSize: 13, fontWeight: '700', color: COLORS.primary, marginTop: 4 },
   container: { flex: 1, padding: 16 },
 
-  profileCard: { flexDirection: 'row', alignItems: 'center', padding: 14, marginTop: 8, alignSelf: 'stretch', width: '100%' },
+  profileCard: { alignItems: 'center', paddingVertical: 22, paddingHorizontal: 16, marginTop: 8, alignSelf: 'stretch', width: '100%' },
   avatar: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   avatarImage: { width: 38, height: 38, borderRadius: 19 },
-  avatarImageSm: { width: 28, height: 28, borderRadius: 14, overflow: 'hidden' },
   // Light-grey ring like the row icons; padding keeps a small gap between ring and photo
   avatarLarge: { width: 96, height: 96, borderRadius: 48, overflow: 'visible', padding: 3, borderWidth: 1.5, borderColor: COLORS.border, backgroundColor: COLORS.surface },
   // Image keeps its own clip: `overflow: visible` on an Image lets the picture escape the rounded corners on web
   avatarImageLarge: { width: 86, height: 86, borderRadius: 43, overflow: 'hidden' },
   avatarText: { fontSize: 32, fontWeight: '800', color: COLORS.white },
   avatarEditBadge: { position: 'absolute', bottom: -2, right: -2, width: 26, height: 26, borderRadius: 13, backgroundColor: COLORS.text, borderWidth: 2, borderColor: COLORS.surface, alignItems: 'center', justifyContent: 'center' },
-  profileName: { fontSize: 15, fontWeight: '600', color: COLORS.text },
-  profileSub: { fontSize: 12, color: COLORS.subtext, marginTop: 2, lineHeight: 18 },
+  profileName: { fontSize: 20, fontWeight: '800', color: COLORS.text, marginTop: 12, textAlign: 'center', maxWidth: '100%' },
+  profileSub: { fontSize: 12, color: COLORS.subtext, marginTop: 2, lineHeight: 18, textAlign: 'center' },
 
   sectionTitle: { fontSize: 13, fontWeight: '700', color: COLORS.subtext, marginBottom: 8, marginTop: 4, textTransform: 'uppercase', letterSpacing: 0.5 },
   card: { backgroundColor: COLORS.surface, borderRadius: 16, marginBottom: 16, overflow: 'hidden', shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 6, elevation: 2 },
