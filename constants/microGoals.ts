@@ -50,3 +50,27 @@ export const microGoalsFor = (sex: Sex, age: number): Record<string, number> => 
     omega6: m ? (over50 ? 14000 : 17000) : (over50 ? 11000 : 12000),
   };
 };
+
+export type MicroInfo = { id: string; label: string; unit: string; goal: number; limit?: boolean };
+
+const info = (id: string, label: string, unit: string, limit?: boolean): MicroInfo =>
+  ({ id, label, unit, goal: DEFAULT_MICRO_GOALS[id], ...(limit ? { limit } : {}) });
+
+/** Every vitamin tracked in Insights, in display order. */
+export const VITAMINS: MicroInfo[] = [
+  info('vitaminA', 'Vitamin A', 'mcg'), info('vitaminC', 'Vitamin C', 'mg'), info('vitaminD', 'Vitamin D', 'mcg'),
+  info('vitaminE', 'Vitamin E', 'mg'), info('vitaminK', 'Vitamin K', 'mcg'), info('vitaminB1', 'Vitamin B1', 'mg'),
+  info('vitaminB2', 'Vitamin B2', 'mg'), info('vitaminB3', 'Vitamin B3', 'mg'), info('vitaminB5', 'Vitamin B5', 'mg'),
+  info('vitaminB6', 'Vitamin B6', 'mg'), info('vitaminB7', 'Vitamin B7', 'mcg'), info('vitaminB9', 'Vitamin B9', 'mcg'),
+  info('vitaminB12', 'Vitamin B12', 'mcg'), info('betaCarotene', 'Beta-Carotene', 'mcg'), info('lutein', 'Lutein', 'mcg'),
+  info('lycopene', 'Lycopene', 'mcg'), info('coq10', 'CoQ10', 'mg'),
+];
+
+/** Every mineral (and fatty acid) tracked in Insights, in display order. */
+export const MINERALS: MicroInfo[] = [
+  info('calcium', 'Calcium', 'mg'), info('iron', 'Iron', 'mg'), info('magnesium', 'Magnesium', 'mg'),
+  info('phosphorus', 'Phosphorus', 'mg'), info('potassium', 'Potassium', 'mg'), info('sodium', 'Sodium', 'mg', true),
+  info('zinc', 'Zinc', 'mg'), info('selenium', 'Selenium', 'mcg'), info('copper', 'Copper', 'mg'),
+  info('manganese', 'Manganese', 'mg'), info('iodine', 'Iodine', 'mcg'), info('chromium', 'Chromium', 'mcg'),
+  info('omega3', 'Omega-3', 'mg'), info('omega6', 'Omega-6', 'mg'),
+];

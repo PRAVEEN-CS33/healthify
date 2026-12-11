@@ -223,7 +223,7 @@ export default function GoalSetupScreen() {
     if (!isFinite(n)) { setError(`Enter your ${spec.label} as a number.`); return; }
     if (n < spec.min || n > spec.max) {
       setError(step === 'age'
-        ? `This plan is for adults aged ${spec.min} to ${spec.max}.`
+        ? `This goal setup is for adults aged ${spec.min} to ${spec.max}.`
         : `Enter a ${spec.label} between ${spec.min} and ${spec.max} ${spec.unit}.`);
       return;
     }
@@ -254,7 +254,7 @@ export default function GoalSetupScreen() {
     if (!plan || saving) return;
     setSaving(true);
     await applyGoalPlan(plan);
-    Toast.show({ type: 'success', text1: 'Plan saved', text2: `${fmtCal(plan.calories)} Cal a day`, visibilityTime: 1800 });
+    Toast.show({ type: 'success', text1: 'Goal saved', text2: `${fmtCal(plan.calories)} Cal a day`, visibilityTime: 1800 });
     leave();
   };
 
@@ -270,7 +270,7 @@ export default function GoalSetupScreen() {
           <Ionicons name="arrow-back" size={22} color={COLORS.text} />
         </TouchableOpacity>
         <View style={{ flex: 1, marginLeft: 4 }}>
-          <Text style={st.headerTitle}>{goalPlan ? 'Redo your plan' : 'Set up your plan'}</Text>
+          <Text style={st.headerTitle}>{goalPlan ? 'Reset your goal' : 'Set your goal'}</Text>
           <Text style={st.headerSub}>
             {step === 'summary' ? 'Review and save' : `Question ${answered.length + 1} of ${totalSteps}`}
           </Text>
@@ -303,7 +303,7 @@ export default function GoalSetupScreen() {
             <TypingBubble />
           ) : step === 'summary' && plan ? (
             <>
-              <BotBubble>All set. Here is your plan. Saving it replaces your current goals.</BotBubble>
+              <BotBubble>All set. Here is your goal. Saving it replaces your current targets.</BotBubble>
               <PlanSummary plan={plan} meals={previewMeals} />
             </>
           ) : step !== 'summary' ? (
@@ -323,9 +323,9 @@ export default function GoalSetupScreen() {
           {!typing && chips.length > 0 && (
             <View style={st.chipWrap}>
               {chips.map(c => (
-                <TouchableOpacity key={String(c.value)} style={[st.chip, c.hint ? st.chipTall : null]} onPress={() => setAnswer(step as StepId, c.value)} activeOpacity={0.75}>
-                  {c.icon ? <Ionicons name={c.icon as any} size={16} color={COLORS.primary} /> : null}
-                  <View style={{ flexShrink: 1 }}>
+                <TouchableOpacity key={String(c.value)} style={st.chip} onPress={() => setAnswer(step as StepId, c.value)} activeOpacity={0.75}>
+                  {c.icon ? <Ionicons name={c.icon as any} size={18} color={COLORS.primary} /> : null}
+                  <View style={{ flex: 1, minWidth: 0 }}>
                     <Text style={st.chipText}>{c.label}</Text>
                     {c.hint ? <Text style={st.chipHint}>{c.hint}</Text> : null}
                   </View>
@@ -363,7 +363,7 @@ export default function GoalSetupScreen() {
               </TouchableOpacity>
               <TouchableOpacity style={[st.primaryBtn, saving && { opacity: 0.6 }]} onPress={save} disabled={saving}>
                 <Ionicons name="checkmark" size={18} color={COLORS.white} />
-                <Text style={st.primaryText}>Save plan</Text>
+                <Text style={st.primaryText}>Save goal</Text>
               </TouchableOpacity>
             </View>
           )}
@@ -410,9 +410,8 @@ const st = themedStyles(() => StyleSheet.create({
   noteText: { flex: 1, fontSize: 12, lineHeight: 17, color: COLORS.text },
 
   composer: { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 12, borderTopWidth: 1, borderTopColor: COLORS.borderLight, backgroundColor: COLORS.bg, gap: 10 },
-  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 20, backgroundColor: COLORS.surface, borderWidth: 1.5, borderColor: COLORS.purple300 },
-  chipTall: { borderRadius: 14, flexBasis: '47%', flexGrow: 1 },
+  chipWrap: { flexDirection: 'column', gap: 8 },
+  chip: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingVertical: 12, borderRadius: 14, backgroundColor: COLORS.surface, borderWidth: 1.5, borderColor: COLORS.purple300 },
   chipText: { fontSize: 14, fontWeight: '700', color: COLORS.primary },
   chipHint: { fontSize: 11, color: COLORS.subtext, marginTop: 2 },
   inputRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },

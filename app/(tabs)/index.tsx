@@ -872,7 +872,7 @@ export default function HomeScreen() {
               <Text style={styles.weekSummaryValue}>{weeklyTotal.toLocaleString()} {getBarUnit()}</Text>
               <Text style={styles.weekSummaryLabel}>Weekly Total</Text>
             </View>
-            <View>
+            <View style={{ alignItems: 'flex-end' }}>
               <Text style={styles.weekSummaryValue}>{weeklyAvg.toLocaleString()} {getBarUnit()}</Text>
               <Text style={styles.weekSummaryLabel}>Average Per Day</Text>
             </View>
@@ -913,26 +913,36 @@ export default function HomeScreen() {
               <View style={styles.barsRow}>
                 {weekDays.map((day, i) => {
                   const val = getBarValue(day);
-                  const barH = maxBarVal > 0 ? Math.max((val / maxBarVal) * 100, 2) : 2;
+                  const barH = maxBarVal > 0 && val > 0 ? Math.max((val / maxBarVal) * 100, 2) : 0;
                   const limit = getBarMax();
                   const pct = limit > 0 ? (val / limit) * 100 : 0;
                   // Up to the target the bar is low/medium/good; anything past the target is a red cap on top.
                   const overFrac = val > limit && val > 0 ? (val - limit) / val : 0;
                   return (
                     <TouchableOpacity key={i} style={styles.barCol} onPress={() => setSelectedDate(day.dateObj)}>
-                      <Text style={styles.barCalLabel}>{val > 0 ? val : ''}</Text>
-                      <View style={[styles.bar, { height: `${barH}%`, overflow: 'hidden', backgroundColor: statusColor(Math.min(pct, 100)) }]}>
+                      {val > 0 && <Text style={[styles.barCalLabel, { bottom: `${barH}%` }]}>{val}</Text>}
+                      <View style={[styles.bar, val > 0
+                        ? { height: `${barH}%`, overflow: 'hidden', backgroundColor: statusColor(Math.min(pct, 100)) }
+                        : styles.barEmpty]}>
                         {overFrac > 0 && (
                           <View style={{ height: `${overFrac * 100}%`, backgroundColor: STATUS.low }} />
                         )}
                       </View>
-                      <Text style={[styles.barLabel, day.isSelected && { color: COLORS.primary, fontWeight: '700' }]}>{day.label}</Text>
-                      <Text style={styles.barDate}>{day.date}</Text>
                     </TouchableOpacity>
                   );
                 })}
               </View>
             </View>
+          </View>
+
+          {/* Day labels sit under the plot, so the bars start exactly at the 0 line */}
+          <View style={styles.weekDayRow}>
+            {weekDays.map((day, i) => (
+              <TouchableOpacity key={i} style={styles.weekDayCol} onPress={() => setSelectedDate(day.dateObj)}>
+                <Text style={[styles.barLabel, day.isSelected && { color: COLORS.primary, fontWeight: '700' }]}>{day.label}</Text>
+                <Text style={styles.barDate}>{day.date}</Text>
+              </TouchableOpacity>
+            ))}
           </View>
 
           {/* Target indicator */}
@@ -1138,25 +1148,28 @@ const styles = themedStyles(() => StyleSheet.create({
   weekDropdownMenuText: { fontSize: 14, fontWeight: '500', color: COLORS.text },
   weekDropdownMenuTextActive: { color: COLORS.primary, fontWeight: '700' },
 
-  weekSummary: { flexDirection: 'row', justifyContent: 'flex-start', gap: 40, marginBottom: 20 },
+  weekSummary: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 20 },
   weekSummaryValue: { fontSize: 24, fontWeight: '400', color: COLORS.text },
   weekSummaryLabel: { fontSize: 13, color: COLORS.subtext, marginTop: 2 },
 
   // Bar chart area
-  weekChartArea: { flexDirection: 'row', height: 160, marginBottom: 8, marginTop: 24 },
+  weekChartArea: { flexDirection: 'row', height: 130, marginTop: 24 },
   weekYAxis: { width: 40, position: 'relative' },
   weekYLabel: { fontSize: 10, color: COLORS.subtext },
-  weekBarsArea: { flex: 1, position: 'relative' },
+  weekBarsArea: { flex: 1, position: 'relative', borderBottomWidth: 1, borderBottomColor: COLORS.border },
   weekTargetLine: {
     position: 'absolute', left: 0, right: 0, height: 0,
     borderTopWidth: 1.5, borderStyle: 'dashed', borderColor: '#E57373',
     zIndex: 1,
   },
   barsRow: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', height: '100%' },
-  barCol: { flex: 1, alignItems: 'center', justifyContent: 'flex-end', height: '100%' },
-  barCalLabel: { fontSize: 9, color: COLORS.subtext, marginBottom: 4, fontWeight: '600' },
-  bar: { width: '60%', borderRadius: 4, minHeight: 3 },
-  barLabel: { fontSize: 9, color: COLORS.subtext, marginTop: 6 },
+  barCol: { flex: 1, alignItems: 'center', justifyContent: 'flex-end', height: '100%', position: 'relative' },
+  barCalLabel: { position: 'absolute', left: 0, right: 0, textAlign: 'center', fontSize: 9, color: COLORS.subtext, marginBottom: 3, fontWeight: '600' },
+  bar: { width: '60%', borderTopLeftRadius: 4, borderTopRightRadius: 4 },
+  barEmpty: { height: 2, backgroundColor: COLORS.border },
+  weekDayRow: { flexDirection: 'row', marginLeft: 40, marginTop: 6, marginBottom: 8 },
+  weekDayCol: { flex: 1, alignItems: 'center' },
+  barLabel: { fontSize: 9, color: COLORS.subtext },
   barDate: { fontSize: 9, color: COLORS.subtext },
   targetRow: { flexDirection: 'row', alignItems: 'center', marginTop: 4 },
   targetDash: { width: 20, height: 0, borderTopWidth: 1.5, borderStyle: 'dashed', borderColor: COLORS.danger, marginRight: 6 },

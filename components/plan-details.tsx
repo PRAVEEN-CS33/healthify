@@ -1,6 +1,6 @@
 import { themedColors, themedStyles } from '@/constants/theme';
 import { ACTIVITY_META, fmtCal, GOAL_META, GoalPlan } from '@/constants/goalPlan';
-import { microGoalsFor } from '@/constants/microGoals';
+import { MicroInfo, MINERALS, microGoalsFor, VITAMINS } from '@/constants/microGoals';
 import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
@@ -52,19 +52,6 @@ const fmtDate = (iso: string) => new Date(iso).toLocaleDateString('en', { day: '
 const round1 = (n: number) => Math.round(n * 10) / 10;
 const pctOf = (kcal: number, total: number) => (total > 0 ? `${Math.round((kcal / total) * 100)}%` : '');
 
-const KEY_MICROS: { id: string; label: string; unit: string; limit?: boolean }[] = [
-  { id: 'vitaminA', label: 'Vitamin A', unit: 'mcg' },
-  { id: 'vitaminC', label: 'Vitamin C', unit: 'mg' },
-  { id: 'vitaminD', label: 'Vitamin D', unit: 'mcg' },
-  { id: 'vitaminB12', label: 'Vitamin B12', unit: 'mcg' },
-  { id: 'calcium', label: 'Calcium', unit: 'mg' },
-  { id: 'iron', label: 'Iron', unit: 'mg' },
-  { id: 'magnesium', label: 'Magnesium', unit: 'mg' },
-  { id: 'potassium', label: 'Potassium', unit: 'mg' },
-  { id: 'zinc', label: 'Zinc', unit: 'mg' },
-  { id: 'sodium', label: 'Sodium', unit: 'mg', limit: true },
-];
-
 export const bodyRows = (p: GoalPlan): Row[] => [
   { label: 'Sex', value: p.sex === 'male' ? 'Male' : 'Female' },
   { label: 'Age', value: `${p.age} years` },
@@ -73,20 +60,39 @@ export const bodyRows = (p: GoalPlan): Row[] => [
   { label: 'Daily activity', value: ACTIVITY_META[p.activity].label, sub: 'Outside of workouts' },
 ];
 
-export const calorieRows = (p: GoalPlan): Row[] => [
-  { label: 'Resting burn', value: `${fmtCal(p.bmr)} Cal` },
-  { label: 'Maintenance', value: `${fmtCal(p.maintenance)} Cal`, sub: 'Resting burn × daily activity' },
-  { label: 'Workout burn', value: `+ ${fmtCal(p.workout)} Cal`, tone: 'plus' },
-  ...(p.dailyDelta !== 0
-    ? [{
-      label: p.dailyDelta < 0 ? 'Deficit' : 'Surplus',
-      value: `${p.dailyDelta < 0 ? '−' : '+'} ${fmtCal(Math.abs(p.dailyDelta))} Cal`,
-      sub: `For ${p.effectiveRateKg} kg a week`,
-      tone: (p.dailyDelta < 0 ? 'minus' : 'plus') as Row['tone'],
-    }]
-    : []),
-  { label: 'Calories to eat', value: `${fmtCal(p.calories)} Cal`, strong: true },
-];
+const signed = (n: number) => `${n < 0 ? '−' : n > 0 ? '+' : ''} ${fmtCal(Math.abs(n))} Cal`.trim();
+const toneOf = (n: number): Row['tone'] => (n < 0 ? 'minus' : n > 0 ? 'plus' : undefined);
+
+/**
+ * Maintenance − workout burn ± food difference = total deficit/surplus.
+ * Worked from the final numbers so the rows always add up exactly.
+ */
+export const calorieRows = (p: GoalPlan): Row[] => {
+  const food = p.calories - p.maintenance;        // eating below (−) or above (+) maintenance
+  const total = food - p.workout;                 // what actually moves the weight
+  const pace = p.effectiveRateKg > 0 ? `For ${p.effectiveRateKg} kg a week` : undefined;
+  return [
+    { label: 'Maintenance', value: `${fmtCal(p.maintenance)} Cal`, sub: `Resting burn ${fmtCal(p.bmr)} × daily activity` },
+    { label: 'Workout burn', value: signed(-p.workout), tone: 'minus', sub: 'Your daily workout goal' },
+    food === 0
+      ? { label: 'Food', value: '0 Cal', sub: 'Eat the same as maintenance' }
+      : {
+        label: food < 0 ? 'Food deficit' : 'Food surplus',
+        value: signed(food),
+        tone: toneOf(food),
+        sub: food < 0 ? 'Eat less than maintenance' : p.goal === 'maintain' ? 'Eat back your workout' : 'Eat more than maintenance',
+      },
+    total === 0
+      ? { label: 'Total balance', value: '0 Cal', sub: 'Weight stays the same', accent: true }
+      : { label: total < 0 ? 'Total deficit' : 'Total surplus', value: signed(total), tone: toneOf(total), sub: pace },
+    {
+      label: 'Calories to eat',
+      value: `${fmtCal(p.calories)} Cal`,
+      strong: true,
+      sub: food === 0 ? 'Maintenance' : `Maintenance ${food < 0 ? '−' : '+'} food ${food < 0 ? 'deficit' : 'surplus'}`,
+    },
+  ];
+};
 
 export const weightRows = (p: GoalPlan): Row[] => {
   if (p.goal === 'maintain') {
@@ -111,7 +117,7 @@ export const macroRows = (g: { calories: number; protein: number; carbs: number;
   { label: 'Protein', value: `${g.protein} g`, sub: pctOf(g.protein * 4, g.calories) + ' of calories' },
   { label: 'Carbs', value: `${g.carbs} g`, sub: pctOf(g.carbs * 4, g.calories) + ' of calories' },
   { label: 'Fats', value: `${g.fats} g`, sub: pctOf(g.fats * 9, g.calories) + ' of calories' },
-  { label: 'Fibre', value: `${g.fibre} g` },
+  { label: 'Fibre', value: `${g.fibre} g`, sub: g.carbs > 0 ? `${Math.round((g.fibre / g.carbs) * 100)}% of carbs` : undefined },
 ];
 
 export const mealRows = (meals: { name: string; budget: number; time?: string; enabled?: boolean }[]): Row[] =>
@@ -121,9 +127,9 @@ export const mealRows = (meals: { name: string; budget: number; time?: string; e
     value: `${fmtCal(m.budget)} Cal`,
   }));
 
-export const microRows = (p: GoalPlan): Row[] => {
+export const microRows = (p: Pick<GoalPlan, 'sex' | 'age'>, list: MicroInfo[]): Row[] => {
   const goals = microGoalsFor(p.sex, p.age);
-  return KEY_MICROS.map(m => ({ label: m.label, value: `${m.limit ? 'max ' : ''}${goals[m.id]} ${m.unit}` }));
+  return list.map(m => ({ label: m.label, value: `${m.limit ? 'max ' : ''}${goals[m.id] ?? m.goal} ${m.unit}` }));
 };
 
 /** The whole plan, section by section. */
@@ -141,11 +147,12 @@ export default function PlanDetails({ plan, meals, mealsRight }: {
       <Section icon="pie-chart-outline" title="Macros" rows={macroRows(plan)} />
       <Section icon="flame-outline" title="Workout" rows={[{ label: 'Daily burn goal', value: `${fmtCal(plan.workout)} cal` }]} />
       <Section icon="time-outline" title="Meals" rows={mealRows(meals)} right={mealsRight} />
+      <Section icon="leaf-outline" title="Vitamins" rows={microRows(plan, VITAMINS)} />
       <Section
-        icon="leaf-outline"
-        title="Vitamins & minerals"
-        rows={microRows(plan)}
-        footer={`Set for a ${plan.age}-year-old ${plan.sex}. All targets are in Insights.`}
+        icon="diamond-outline"
+        title="Minerals"
+        rows={microRows(plan, MINERALS)}
+        footer={`Set for a ${plan.age}-year-old ${plan.sex}. Track them in Insights.`}
       />
     </View>
   );

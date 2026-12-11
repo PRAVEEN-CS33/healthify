@@ -2,6 +2,7 @@ import { themedColors, themedStyles } from '@/constants/theme';
 import { useTheme } from '@/context/ThemeContext';
 import { useApp } from '@/context/AppContext';
 import { STATUS, statusColor } from '@/constants/status';
+import { MINERALS, VITAMINS } from '@/constants/microGoals';
 import { getHealthScoreSuggestions } from '@/services/geminiService';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -10,43 +11,6 @@ import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, SafeAreaView, ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 const COLORS = themedColors({ green: '#2D9B6F' });
-
-const VITAMINS = [
-  { id: 'vitaminA', label: 'Vitamin A', unit: 'mcg', goal: 900 },
-  { id: 'vitaminC', label: 'Vitamin C', unit: 'mg', goal: 90 },
-  { id: 'vitaminD', label: 'Vitamin D', unit: 'mcg', goal: 20 },
-  { id: 'vitaminE', label: 'Vitamin E', unit: 'mg', goal: 15 },
-  { id: 'vitaminK', label: 'Vitamin K', unit: 'mcg', goal: 120 },
-  { id: 'vitaminB1', label: 'Vitamin B1', unit: 'mg', goal: 1.2 },
-  { id: 'vitaminB2', label: 'Vitamin B2', unit: 'mg', goal: 1.3 },
-  { id: 'vitaminB3', label: 'Vitamin B3', unit: 'mg', goal: 16 },
-  { id: 'vitaminB5', label: 'Vitamin B5', unit: 'mg', goal: 5 },
-  { id: 'vitaminB6', label: 'Vitamin B6', unit: 'mg', goal: 1.7 },
-  { id: 'vitaminB7', label: 'Vitamin B7', unit: 'mcg', goal: 30 },
-  { id: 'vitaminB9', label: 'Vitamin B9', unit: 'mcg', goal: 400 },
-  { id: 'vitaminB12', label: 'Vitamin B12', unit: 'mcg', goal: 2.4 },
-  { id: 'betaCarotene', label: 'Beta-Carotene', unit: 'mcg', goal: 4000 },
-  { id: 'lutein', label: 'Lutein', unit: 'mcg', goal: 10000 },
-  { id: 'lycopene', label: 'Lycopene', unit: 'mcg', goal: 10000 },
-  { id: 'coq10', label: 'CoQ10', unit: 'mg', goal: 100 },
-];
-
-const MINERALS = [
-  { id: 'calcium', label: 'Calcium', unit: 'mg', goal: 1000 },
-  { id: 'iron', label: 'Iron', unit: 'mg', goal: 18 },
-  { id: 'magnesium', label: 'Magnesium', unit: 'mg', goal: 400 },
-  { id: 'phosphorus', label: 'Phosphorus', unit: 'mg', goal: 700 },
-  { id: 'potassium', label: 'Potassium', unit: 'mg', goal: 3500 },
-  { id: 'sodium', label: 'Sodium', unit: 'mg', goal: 2300 },
-  { id: 'zinc', label: 'Zinc', unit: 'mg', goal: 11 },
-  { id: 'selenium', label: 'Selenium', unit: 'mcg', goal: 55 },
-  { id: 'copper', label: 'Copper', unit: 'mg', goal: 0.9 },
-  { id: 'manganese', label: 'Manganese', unit: 'mg', goal: 2.3 },
-  { id: 'iodine', label: 'Iodine', unit: 'mcg', goal: 150 },
-  { id: 'chromium', label: 'Chromium', unit: 'mcg', goal: 35 },
-  { id: 'omega3', label: 'Omega-3', unit: 'mg', goal: 1600 },
-  { id: 'omega6', label: 'Omega-6', unit: 'mg', goal: 17000 },
-];
 
 const StatusLegend = () => (
   <View style={styles.legendRow}>

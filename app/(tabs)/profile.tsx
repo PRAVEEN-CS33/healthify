@@ -401,15 +401,18 @@ export default function ProfileScreen() {
         </View>
 
         {/* ── Your plan: every goal below is calculated from it, shown one value per line ── */}
-        <Text style={styles.sectionTitle}>Your Plan</Text>
+        <View style={styles.planTitleRow}>
+          <Text style={[styles.sectionTitle, { marginBottom: 0, marginTop: 0 }]}>Your Goal</Text>
+          {goalPlan && (
+            <TouchableOpacity style={styles.redoBtn} onPress={() => router.push('/goal-setup')} activeOpacity={0.75}>
+              <Ionicons name="refresh" size={14} color={COLORS.primary} />
+              <Text style={styles.redoText}>Reset</Text>
+            </TouchableOpacity>
+          )}
+        </View>
         {goalPlan ? (
           <View style={{ marginBottom: 16 }}>
             <PlanDetails plan={goalPlan} meals={mealConfigs} mealsRight={mealsEdit} />
-            <TouchableOpacity style={styles.redoBtn} onPress={() => router.push('/goal-setup')} activeOpacity={0.75}>
-              <Ionicons name="refresh" size={16} color={COLORS.primary} />
-              <Text style={styles.redoText}>Redo plan from scratch</Text>
-            </TouchableOpacity>
-            <Text style={styles.planNote}>Planned on {goalPlan.createdAt.slice(4)}. Redo it when your weight or routine changes.</Text>
           </View>
         ) : (
           <View style={{ marginBottom: 16, gap: 12 }}>
@@ -418,7 +421,7 @@ export default function ProfileScreen() {
                 <View style={styles.setupIcon}>
                   <Ionicons name="sparkles" size={22} color={COLORS.primary} />
                 </View>
-                <Text style={styles.setupTitle}>Set up your plan</Text>
+                <Text style={styles.setupTitle}>Set up your goal</Text>
                 <Text style={styles.setupSub}>
                   Answer a few questions and your calorie, macro, workout and weight goals are calculated together.
                 </Text>
@@ -432,7 +435,7 @@ export default function ProfileScreen() {
               icon="restaurant-outline"
               title="Calories"
               rows={[{ label: 'Calories to eat', value: `${fmtCal(DAILY_GOALS.calories)} Cal`, strong: true }]}
-              footer="Default goals until you set up your plan."
+              footer="Default targets until you set up your goal."
             />
             <PlanSection icon="pie-chart-outline" title="Macros" rows={macroRows(DAILY_GOALS)} />
             <PlanSection icon="flame-outline" title="Workout" rows={[{ label: 'Daily burn goal', value: `${fmtCal(DAILY_GOALS.workout)} cal` }]} />
@@ -671,13 +674,12 @@ const styles = themedStyles(() => StyleSheet.create({
   // Plan card
   editPill: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 12, backgroundColor: COLORS.tint, borderWidth: 1, borderColor: COLORS.purple300 },
   editPillText: { fontSize: 12, fontWeight: '700', color: COLORS.primary },
+  planTitleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 4, marginBottom: 8 },
   redoBtn: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
-    marginTop: 14, paddingVertical: 12, borderRadius: 12,
-    borderWidth: 1.5, borderColor: COLORS.purple300, backgroundColor: COLORS.tint,
+    flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 5,
+    borderRadius: 12, borderWidth: 1, borderColor: COLORS.purple300, backgroundColor: COLORS.tint,
   },
-  redoText: { fontSize: 14, fontWeight: '700', color: COLORS.primary },
-  planNote: { fontSize: 11, color: COLORS.subtext, textAlign: 'center', marginTop: 8, marginHorizontal: 14 },
+  redoText: { fontSize: 12, fontWeight: '700', color: COLORS.primary },
   setupBox: { alignItems: 'center', padding: 18 },
   setupIcon: { width: 46, height: 46, borderRadius: 23, backgroundColor: COLORS.lightPurple, alignItems: 'center', justifyContent: 'center' },
   setupTitle: { fontSize: 16, fontWeight: '800', color: COLORS.text, marginTop: 10 },

@@ -758,7 +758,7 @@ export default function WeightTrackerScreen() {
                             <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
                                 <TouchableOpacity style={st.successBtn} onPress={openPlan}>
                                     <Ionicons name="flag" size={15} color={COLORS.white} />
-                                    <Text style={st.successBtnText}>Plan next goal</Text>
+                                    <Text style={st.successBtnText}>Set next goal</Text>
                                 </TouchableOpacity>
                             </View>
                         </View>
@@ -827,14 +827,14 @@ export default function WeightTrackerScreen() {
                                     <View>
                                         <Text style={{ fontSize: 15, fontWeight: '700', color: COLORS.text }}>Maintaining {goalPlan!.weightKg} kg</Text>
                                         <Text style={{ fontSize: 13, color: COLORS.subtext, marginTop: 4, lineHeight: 18 }}>
-                                            Your plan keeps your weight steady. Log weekly to stay within about 1 kg.
+                                            Your goal keeps your weight steady. Log weekly to stay within about 1 kg.
                                         </Text>
                                     </View>
                                 ) : (
                                     <View>
                                         <Text style={{ fontSize: 14, color: COLORS.subtext }}>No weight goal yet</Text>
                                         <TouchableOpacity onPress={openPlan} style={[st.logSaveBtn, { marginTop: 10, height: 38 }]}>
-                                            <Text style={[st.logSaveBtnText, { fontSize: 14 }]}>Set up your plan</Text>
+                                            <Text style={[st.logSaveBtnText, { fontSize: 14 }]}>Set up your goal</Text>
                                         </TouchableOpacity>
                                     </View>
                                 )
