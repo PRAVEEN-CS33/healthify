@@ -2,10 +2,11 @@ import { getThemeMode, themedColors, themedStyles } from '@/constants/theme';
 import { useTheme } from '@/context/ThemeContext';
 import { useApp } from '@/context/AppContext';
 import {
-  ACTIVITY_META, Activity, buildPlan, dailyDeltaOf, describeWeightGoal, fmtCal, GOAL_META, GoalPlan, GoalType,
+  ACTIVITY_META, Activity, buildPlan, dailyDeltaOf, fmtCal, GOAL_META, GoalPlan, GoalType,
   healthyRange, LIMITS, maintenanceOf, PlanInput, RATE_OPTIONS, Sex, validateTarget,
 } from '@/constants/goalPlan';
 import { distributeMealBudgets } from '@/constants/mealMacros';
+import PlanDetails from '@/components/plan-details';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -145,47 +146,20 @@ const TypingBubble = () => (
   </View>
 );
 
-const SummaryRow = ({ icon, title, value, sub }: { icon: string; title: string; value: string; sub?: string }) => (
-  <View style={st.sumRow}>
-    <View style={st.sumIcon}>
-      <Ionicons name={icon as any} size={16} color={COLORS.primary} />
-    </View>
-    <View style={{ flex: 1, minWidth: 0 }}>
-      <Text style={st.sumTitle}>{title}</Text>
-      <Text style={st.sumValue}>{value}</Text>
-      {sub ? <Text style={st.sumSub}>{sub}</Text> : null}
-    </View>
+const PlanSummary = ({ plan, meals }: { plan: GoalPlan; meals: { name: string; budget: number; time?: string }[] }) => (
+  <View style={st.sumWrap}>
+    {plan.floorApplied && (
+      <View style={st.noteBox}>
+        <Ionicons name="information-circle" size={16} color={COLORS.amber} />
+        <Text style={st.noteText}>
+          I kept calories at a safe minimum of {fmtCal(plan.calories)} Cal, so your pace is {plan.effectiveRateKg} kg a week instead of {plan.weeklyRateKg}.
+        </Text>
+      </View>
+    )}
+    <PlanDetails plan={plan} meals={meals} />
+    <Text style={st.sumHint}>You can change meals and their times later in Meals & Schedule.</Text>
   </View>
 );
-
-const PlanSummary = ({ plan, meals }: { plan: GoalPlan; meals: { name: string; budget: number }[] }) => {
-  const deltaText = plan.dailyDelta < 0
-    ? ` − ${fmtCal(-plan.dailyDelta)} deficit`
-    : plan.dailyDelta > 0 ? ` + ${fmtCal(plan.dailyDelta)} surplus` : '';
-  const eta = plan.targetDate
-    ? new Date(plan.targetDate).toLocaleDateString('en', { day: 'numeric', month: 'short', year: 'numeric' })
-    : null;
-  return (
-    <View style={st.sumCard}>
-      <Text style={st.sumHeading}>Your plan</Text>
-      <SummaryRow icon="speedometer-outline" title="Maintenance" value={`${fmtCal(plan.maintenance)} Cal / day`} sub={`Resting burn ${fmtCal(plan.bmr)} Cal × ${ACTIVITY_META[plan.activity].label.toLowerCase()}`} />
-      <SummaryRow icon="flag-outline" title="Weight goal" value={describeWeightGoal(plan)} sub={eta ? `About ${plan.weeksToGoal} week${plan.weeksToGoal === 1 ? '' : 's'} · around ${eta}` : 'Stay within about 1 kg of this weight'} />
-      <SummaryRow icon="flame-outline" title="Workout goal" value={`${fmtCal(plan.workout)} cal burned / day`} />
-      <SummaryRow icon="restaurant-outline" title="Calories to eat" value={`${fmtCal(plan.calories)} Cal / day`} sub={`${fmtCal(plan.maintenance)} maintenance + ${fmtCal(plan.workout)} workout${deltaText}`} />
-      <SummaryRow icon="pie-chart-outline" title="Macros" value={`Protein ${plan.protein} g · Carbs ${plan.carbs} g · Fats ${plan.fats} g · Fibre ${plan.fibre} g`} />
-      <SummaryRow icon="leaf-outline" title="Vitamins & minerals" value={`Daily targets for a ${plan.age}-year-old ${plan.sex}`} />
-      <SummaryRow icon="time-outline" title="Meal split" value={meals.map(m => `${m.name} ${m.budget}`).join(' · ')} sub="You can change meals and times later in Meals & Schedule" />
-      {plan.floorApplied && (
-        <View style={st.noteBox}>
-          <Ionicons name="information-circle" size={16} color={COLORS.amber} />
-          <Text style={st.noteText}>
-            I kept calories at a safe minimum of {fmtCal(plan.calories)} Cal, so your pace is {plan.effectiveRateKg} kg a week instead of {plan.weeklyRateKg}.
-          </Text>
-        </View>
-      )}
-    </View>
-  );
-};
 
 // ─── Screen ───────────────────────────────────────────────────────────────────
 export default function GoalSetupScreen() {
@@ -430,13 +404,8 @@ const st = themedStyles(() => StyleSheet.create({
   errorRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 6, marginLeft: 36, maxWidth: '85%' },
   errorText: { flex: 1, fontSize: 13, lineHeight: 18, color: COLORS.red, fontWeight: '600' },
 
-  sumCard: { backgroundColor: COLORS.surface, borderRadius: 18, padding: 16, borderWidth: 1, borderColor: COLORS.border, gap: 12, marginLeft: 36 },
-  sumHeading: { fontSize: 16, fontWeight: '800', color: COLORS.text },
-  sumRow: { flexDirection: 'row', gap: 10, alignItems: 'flex-start' },
-  sumIcon: { width: 30, height: 30, borderRadius: 15, backgroundColor: COLORS.lightPurple, alignItems: 'center', justifyContent: 'center' },
-  sumTitle: { fontSize: 12, fontWeight: '700', color: COLORS.subtext },
-  sumValue: { fontSize: 14, fontWeight: '700', color: COLORS.text, marginTop: 2, lineHeight: 19 },
-  sumSub: { fontSize: 12, color: COLORS.subtext, marginTop: 2, lineHeight: 17 },
+  sumWrap: { gap: 12, marginLeft: 36 },
+  sumHint: { fontSize: 12, color: COLORS.subtext, textAlign: 'center', marginTop: 2 },
   noteBox: { flexDirection: 'row', gap: 6, backgroundColor: COLORS.amberBg, borderRadius: 12, padding: 10 },
   noteText: { flex: 1, fontSize: 12, lineHeight: 17, color: COLORS.text },
 

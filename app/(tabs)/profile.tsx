@@ -1,7 +1,8 @@
 import { themedColors, themedStyles } from '@/constants/theme';
 import { useTheme } from '@/context/ThemeContext';
 import { distributeMealBudgets } from '@/constants/mealMacros';
-import { ACTIVITY_META, describeWeightGoal, fmtCal } from '@/constants/goalPlan';
+import { fmtCal } from '@/constants/goalPlan';
+import PlanDetails, { mealRows, macroRows, Section as PlanSection } from '@/components/plan-details';
 import { MealConfig, useApp } from '@/context/AppContext';
 import { describeAIConfig, getAIConfig, loadAIConfig } from '@/services/aiConfig';
 import BottomSheet from '@/components/bottom-sheet';
@@ -38,19 +39,6 @@ const SettingRow = ({ icon, title, sub, onPress }: any) => (
     </View>
     <Ionicons name="chevron-forward" size={16} color={COLORS.subtext} />
   </TouchableOpacity>
-);
-
-/** Read-only row: plan values are derived, so they have no edit arrow. */
-const InfoRow = ({ icon, title, sub }: { icon: string; title: string; sub: string }) => (
-  <View style={styles.settingRow}>
-    <View style={styles.settingIcon}>
-      <Ionicons name={icon as any} size={20} color={COLORS.subtext} />
-    </View>
-    <View style={{ flex: 1, marginLeft: 12 }}>
-      <Text style={styles.settingTitle}>{title}</Text>
-      <Text style={styles.settingSub}>{sub}</Text>
-    </View>
-  </View>
 );
 
 // ── Meal Settings Modal ──
@@ -362,8 +350,13 @@ export default function ProfileScreen() {
     setActiveModal(null);
   };
 
-  const enabledCount = mealConfigs.filter(m => m.enabled).length;
-  const enabledNames = mealConfigs.filter(m => m.enabled).map(m => m.name).join(' • ');
+  // Meals are the one part edited on its own; budgets always sum to the plan's calories.
+  const mealsEdit = (
+    <TouchableOpacity style={styles.editPill} onPress={() => setActiveModal('meals')} activeOpacity={0.75} accessibilityLabel="Edit meals and schedule">
+      <Ionicons name="create-outline" size={14} color={COLORS.primary} />
+      <Text style={styles.editPillText}>Edit</Text>
+    </TouchableOpacity>
+  );
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -407,35 +400,11 @@ export default function ProfileScreen() {
           <ThemeSlider />
         </View>
 
-        {/* ── Your plan: every goal below is calculated from it ── */}
+        {/* ── Your plan: every goal below is calculated from it, shown one value per line ── */}
         <Text style={styles.sectionTitle}>Your Plan</Text>
         {goalPlan ? (
-          <View style={styles.card}>
-            <InfoRow
-              icon="person-outline"
-              title="Body"
-              sub={`${goalPlan.sex === 'male' ? 'Male' : 'Female'} • ${goalPlan.age} yrs • ${goalPlan.heightCm} cm • ${goalPlan.weightKg} kg • ${ACTIVITY_META[goalPlan.activity].label}`}
-            />
-            <View style={styles.divider} />
-            <InfoRow icon="speedometer-outline" title="Maintenance" sub={`${fmtCal(goalPlan.maintenance)} Cal/day before workouts`} />
-            <View style={styles.divider} />
-            <InfoRow
-              icon="flag-outline"
-              title="Weight Goal"
-              sub={describeWeightGoal(goalPlan) + (goalPlan.targetDate
-                ? ` • by ${new Date(goalPlan.targetDate).toLocaleDateString('en', { day: 'numeric', month: 'short', year: 'numeric' })}`
-                : '')}
-            />
-            <View style={styles.divider} />
-            <InfoRow
-              icon="restaurant-outline"
-              title="Calorie & Macro Goals"
-              sub={`${DAILY_GOALS.calories} Cal • P ${DAILY_GOALS.protein}g • C ${DAILY_GOALS.carbs}g • F ${DAILY_GOALS.fats}g • Fi ${DAILY_GOALS.fibre}g`}
-            />
-            <View style={styles.divider} />
-            <InfoRow icon="flame-outline" title="Workout Calorie Goal" sub={`${DAILY_GOALS.workout} cal`} />
-            <View style={styles.divider} />
-            <InfoRow icon="leaf-outline" title="Vitamin & Mineral Targets" sub={`Set for a ${goalPlan.age}-year-old ${goalPlan.sex}`} />
+          <View style={{ marginBottom: 16 }}>
+            <PlanDetails plan={goalPlan} meals={mealConfigs} mealsRight={mealsEdit} />
             <TouchableOpacity style={styles.redoBtn} onPress={() => router.push('/goal-setup')} activeOpacity={0.75}>
               <Ionicons name="refresh" size={16} color={COLORS.primary} />
               <Text style={styles.redoText}>Redo plan from scratch</Text>
@@ -443,40 +412,33 @@ export default function ProfileScreen() {
             <Text style={styles.planNote}>Planned on {goalPlan.createdAt.slice(4)}. Redo it when your weight or routine changes.</Text>
           </View>
         ) : (
-          <View style={styles.card}>
-            <View style={styles.setupBox}>
-              <View style={styles.setupIcon}>
-                <Ionicons name="sparkles" size={22} color={COLORS.primary} />
+          <View style={{ marginBottom: 16, gap: 12 }}>
+            <View style={[styles.card, { marginBottom: 0 }]}>
+              <View style={styles.setupBox}>
+                <View style={styles.setupIcon}>
+                  <Ionicons name="sparkles" size={22} color={COLORS.primary} />
+                </View>
+                <Text style={styles.setupTitle}>Set up your plan</Text>
+                <Text style={styles.setupSub}>
+                  Answer a few questions and your calorie, macro, workout and weight goals are calculated together.
+                </Text>
+                <TouchableOpacity style={styles.setupBtn} onPress={() => router.push('/goal-setup')} activeOpacity={0.8}>
+                  <Text style={styles.setupBtnText}>Start</Text>
+                  <Ionicons name="arrow-forward" size={16} color={COLORS.white} />
+                </TouchableOpacity>
               </View>
-              <Text style={styles.setupTitle}>Set up your plan</Text>
-              <Text style={styles.setupSub}>
-                Answer a few questions and your calorie, macro, workout and weight goals are calculated together.
-              </Text>
-              <TouchableOpacity style={styles.setupBtn} onPress={() => router.push('/goal-setup')} activeOpacity={0.8}>
-                <Text style={styles.setupBtnText}>Start</Text>
-                <Ionicons name="arrow-forward" size={16} color={COLORS.white} />
-              </TouchableOpacity>
             </View>
-            <View style={styles.divider} />
-            <InfoRow
+            <PlanSection
               icon="restaurant-outline"
-              title="Calorie & Macro Goals"
-              sub={`Default • ${DAILY_GOALS.calories} Cal • P ${DAILY_GOALS.protein}g • C ${DAILY_GOALS.carbs}g • F ${DAILY_GOALS.fats}g • Fi ${DAILY_GOALS.fibre}g`}
+              title="Calories"
+              rows={[{ label: 'Calories to eat', value: `${fmtCal(DAILY_GOALS.calories)} Cal`, strong: true }]}
+              footer="Default goals until you set up your plan."
             />
-            <View style={styles.divider} />
-            <InfoRow icon="flame-outline" title="Workout Calorie Goal" sub={`Default • ${DAILY_GOALS.workout} cal`} />
+            <PlanSection icon="pie-chart-outline" title="Macros" rows={macroRows(DAILY_GOALS)} />
+            <PlanSection icon="flame-outline" title="Workout" rows={[{ label: 'Daily burn goal', value: `${fmtCal(DAILY_GOALS.workout)} cal` }]} />
+            <PlanSection icon="time-outline" title="Meals" rows={mealRows(mealConfigs)} right={mealsEdit} />
           </View>
         )}
-
-        {/* Meals are the one part edited on its own; budgets always sum to the plan's calories */}
-        <View style={styles.card}>
-          <SettingRow
-            icon="cafe-outline"
-            title="Meals & Schedule"
-            sub={`${enabledCount} meals active • ${enabledNames}`}
-            onPress={() => setActiveModal('meals')}
-          />
-        </View>
 
         <View style={styles.card}>
           <SettingRow
@@ -707,13 +669,15 @@ const styles = themedStyles(() => StyleSheet.create({
   addBtn: { width: 44, height: 44, borderRadius: 12, backgroundColor: COLORS.green, alignItems: 'center', justifyContent: 'center' },
 
   // Plan card
+  editPill: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 12, backgroundColor: COLORS.tint, borderWidth: 1, borderColor: COLORS.purple300 },
+  editPillText: { fontSize: 12, fontWeight: '700', color: COLORS.primary },
   redoBtn: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
-    marginHorizontal: 14, marginTop: 6, paddingVertical: 12, borderRadius: 12,
+    marginTop: 14, paddingVertical: 12, borderRadius: 12,
     borderWidth: 1.5, borderColor: COLORS.purple300, backgroundColor: COLORS.tint,
   },
   redoText: { fontSize: 14, fontWeight: '700', color: COLORS.primary },
-  planNote: { fontSize: 11, color: COLORS.subtext, textAlign: 'center', marginTop: 8, marginBottom: 14, marginHorizontal: 14 },
+  planNote: { fontSize: 11, color: COLORS.subtext, textAlign: 'center', marginTop: 8, marginHorizontal: 14 },
   setupBox: { alignItems: 'center', padding: 18 },
   setupIcon: { width: 46, height: 46, borderRadius: 23, backgroundColor: COLORS.lightPurple, alignItems: 'center', justifyContent: 'center' },
   setupTitle: { fontSize: 16, fontWeight: '800', color: COLORS.text, marginTop: 10 },
