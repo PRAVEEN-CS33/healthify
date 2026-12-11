@@ -944,12 +944,6 @@ export default function HomeScreen() {
               </TouchableOpacity>
             ))}
           </View>
-
-          {/* Target indicator */}
-          <View style={styles.targetRow}>
-            <View style={styles.targetDash} />
-            <Text style={styles.targetLabel}>Target: {getBarMax()} {getBarUnit()}</Text>
-          </View>
         </View>
 
         <View style={{ height: 110 }} />
@@ -1167,13 +1161,10 @@ const styles = themedStyles(() => StyleSheet.create({
   barCalLabel: { position: 'absolute', left: 0, right: 0, textAlign: 'center', fontSize: 9, color: COLORS.subtext, marginBottom: 3, fontWeight: '600' },
   bar: { width: '60%', borderTopLeftRadius: 4, borderTopRightRadius: 4 },
   barEmpty: { height: 2, backgroundColor: COLORS.border },
-  weekDayRow: { flexDirection: 'row', marginLeft: 40, marginTop: 6, marginBottom: 8 },
+  weekDayRow: { flexDirection: 'row', marginLeft: 40, marginTop: 6 },
   weekDayCol: { flex: 1, alignItems: 'center' },
   barLabel: { fontSize: 9, color: COLORS.subtext },
   barDate: { fontSize: 9, color: COLORS.subtext },
-  targetRow: { flexDirection: 'row', alignItems: 'center', marginTop: 4 },
-  targetDash: { width: 20, height: 0, borderTopWidth: 1.5, borderStyle: 'dashed', borderColor: COLORS.danger, marginRight: 6 },
-  targetLabel: { fontSize: 11, color: COLORS.danger },
 
   // Calendar (Modern UI)
   calOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center' },
