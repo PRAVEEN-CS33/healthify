@@ -94,8 +94,9 @@ const WeightLineChart = ({
     const [atEnd, setAtEnd] = useState(true);
     const ptsRef = useRef<{ x: number; y: number }[]>([]);
 
+    // No tooltip until a point is tapped.
     useEffect(() => {
-        setSelectedIdx(entries.length > 0 ? entries.length - 1 : null);
+        setSelectedIdx(null);
     }, [entries]);
 
     const pickClosest = (x: number) => {
@@ -105,7 +106,9 @@ const WeightLineChart = ({
             const d = Math.abs(p.x - x);
             if (d < minDist) { minDist = d; closest = i; }
         });
-        if (ptsRef.current.length) setSelectedIdx(closest);
+        // Tap near a point to show its tooltip; tap it again or tap empty space to hide it.
+        if (!ptsRef.current.length || minDist > 28) { setSelectedIdx(null); return; }
+        setSelectedIdx(prev => (prev === closest ? null : closest));
     };
 
     // Tap selects a point; a drag hands control back to the ScrollView so the chart can pan.

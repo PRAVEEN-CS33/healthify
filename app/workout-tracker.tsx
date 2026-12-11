@@ -10,6 +10,7 @@ import {
     Alert,
     Dimensions,
     Platform,
+    Pressable,
     ScrollView,
     StatusBar,
     StyleSheet,
@@ -85,11 +86,12 @@ const WorkoutBarChart = ({
     goal: number;
     visible: number; // how many days fit in the viewport
 }) => {
-    const [selected, setSelected] = useState<number>(days.length - 1);
+    // No tooltip until a bar is tapped.
+    const [selected, setSelected] = useState<number | null>(null);
     const scrollRef = useRef<ScrollView>(null);
     const [viewW, setViewW] = useState(SCREEN_W - 24 - Y_AXIS_W);
 
-    useEffect(() => { setSelected(days.length - 1); }, [days]);
+    useEffect(() => { setSelected(null); }, [days]);
 
     const n = days.length;
     const slot = Math.max(10, viewW / visible);
@@ -105,12 +107,15 @@ const WorkoutBarChart = ({
     const xOf = (i: number) => offset + i * slot + (slot - barW) / 2;
 
     const labelEvery = visible <= 7 ? 1 : visible <= 30 ? 5 : 15;
-    const sel = days[selected];
+    const sel = selected !== null ? days[selected] : null;
 
     return (
         <View style={{ flexDirection: 'row' }}>
-            <View style={{ width: Y_AXIS_W, height: CHART_H, justifyContent: 'space-between', paddingVertical: 2 }}>
-                {yLabels.map((v, i) => <Text key={i} style={st.yLabel}>{v}</Text>)}
+            {/* Each label sits exactly on the height of its value */}
+            <View style={{ width: Y_AXIS_W, height: CHART_H }}>
+                {yLabels.map((v, i) => (
+                    <Text key={i} style={[st.yLabel, { position: 'absolute', top: toY(v) - 6, left: 0, right: 0, lineHeight: 12 }]}>{v}</Text>
+                ))}
             </View>
             <View style={{ flex: 1 }} onLayout={e => setViewW(e.nativeEvent.layout.width)}>
                 <ScrollView
@@ -122,8 +127,10 @@ const WorkoutBarChart = ({
                     onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: false })}
                 >
                     <View style={{ width: chartW }}>
-                        <View style={{ width: chartW, height: CHART_H, backgroundColor: COLORS.chartBg, borderRadius: 14, overflow: 'hidden' }}>
+                        <View style={{ width: chartW, height: CHART_H, overflow: 'hidden' }}>
                             <Svg width={chartW} height={CHART_H}>
+                                {/* 0 baseline */}
+                                <Path d={`M0,${CHART_H - 4} L${chartW},${CHART_H - 4}`} stroke={COLORS.border} strokeWidth={1} />
                                 <Path d={`M0,${goalY.toFixed(1)} L${chartW},${goalY.toFixed(1)}`} stroke={COLORS.muted} strokeWidth={1.5} strokeDasharray="8,5" />
                                 {days.map((d, i) => {
                                     const h = d.calories > 0 ? Math.max(CHART_H - 4 - toY(d.calories), 3) : 0;
@@ -131,12 +138,10 @@ const WorkoutBarChart = ({
                                     const isSel = i === selected;
                                     return (
                                         <React.Fragment key={d.ms}>
-                                            {/* transparent hit area for taps */}
-                                            <Rect x={offset + i * slot} y={0} width={slot} height={CHART_H} fill="transparent" onPress={() => setSelected(i)} />
                                             <Rect
                                                 x={xOf(i)} y={CHART_H - 4 - h} width={barW} height={h} rx={Math.min(6, barW / 2)}
                                                 fill={hit ? COLORS.green : COLORS.primary}
-                                                opacity={isSel ? 1 : 0.55}
+                                                opacity={selected === null || isSel ? 1 : 0.45}
                                             />
                                             {d.calories === 0 && (
                                                 <Rect x={xOf(i)} y={CHART_H - 7} width={barW} height={3} rx={1.5} fill={COLORS.purple300} opacity={0.6} />
@@ -145,7 +150,16 @@ const WorkoutBarChart = ({
                                     );
                                 })}
                             </Svg>
-                            {sel && (
+                            {/* One tap area per day (SVG shapes don't receive taps on web) */}
+                            {days.map((d, i) => (
+                                <Pressable
+                                    key={d.ms}
+                                    onPress={() => setSelected(prev => (prev === i ? null : i))}
+                                    style={{ position: 'absolute', left: offset + i * slot, top: 0, width: slot, height: CHART_H }}
+                                    accessibilityLabel={`${fmtShort(d.ms)}: ${d.calories} cal`}
+                                />
+                            ))}
+                            {sel && selected !== null && (
                                 <View pointerEvents="none" style={[st.tooltip, { left: Math.min(Math.max(xOf(selected) + barW / 2 - 46, 4), chartW - 96) }]}>
                                     <Text style={st.tooltipMain}>{sel.calories} cal</Text>
                                     <Text style={st.tooltipSub}>{fmtShort(sel.ms)}</Text>
