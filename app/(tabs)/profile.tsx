@@ -370,21 +370,27 @@ export default function ProfileScreen() {
       </View>
       <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
 
-        <TouchableOpacity style={[styles.card, styles.profileCard]} onPress={() => setActiveModal('editprofile')} activeOpacity={0.75}>
-          {/* Photo centred, name and hint centred below it */}
+        {/* Photo centred, name below; only the pencil opens the editor */}
+        <View style={styles.profileCard}>
           <View style={[styles.avatar, styles.avatarLarge]}>
             {profileImage ? (
               <Image source={{ uri: profileImage }} style={styles.avatarImageLarge} />
             ) : (
               <DefaultAvatar size={86} />
             )}
-            <View style={styles.avatarEditBadge}>
-              <Ionicons name="pencil" size={12} color={COLORS.surface} />
-            </View>
+            <TouchableOpacity
+              style={[styles.avatarEditBadge, { width: 30, height: 30, borderRadius: 15, borderColor: COLORS.bg }]}
+              onPress={() => setActiveModal('editprofile')}
+              activeOpacity={0.75}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              accessibilityRole="button"
+              accessibilityLabel="Edit name and photo"
+            >
+              <Ionicons name="pencil" size={13} color={COLORS.surface} />
+            </TouchableOpacity>
           </View>
           <Text style={styles.profileName} numberOfLines={1}>{profileName}</Text>
-          <Text style={styles.profileSub}>Tap to edit name &amp; photo</Text>
-        </TouchableOpacity>
+        </View>
 
         {/* Theme: light · system · dark */}
         <View style={[styles.card, styles.themeRow]}>
@@ -533,7 +539,7 @@ const styles = themedStyles(() => StyleSheet.create({
   headerSub: { fontSize: 13, fontWeight: '700', color: COLORS.primary, marginTop: 4 },
   container: { flex: 1, padding: 16 },
 
-  profileCard: { alignItems: 'center', paddingVertical: 22, paddingHorizontal: 16, marginTop: 8, alignSelf: 'stretch', width: '100%' },
+  profileCard: { alignItems: 'center', paddingTop: 12, paddingBottom: 20, paddingHorizontal: 16, alignSelf: 'stretch', width: '100%' },
   avatar: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   avatarImage: { width: 38, height: 38, borderRadius: 19 },
   // Light-grey ring like the row icons; padding keeps a small gap between ring and photo
@@ -543,7 +549,6 @@ const styles = themedStyles(() => StyleSheet.create({
   avatarText: { fontSize: 32, fontWeight: '800', color: COLORS.white },
   avatarEditBadge: { position: 'absolute', bottom: -2, right: -2, width: 26, height: 26, borderRadius: 13, backgroundColor: COLORS.text, borderWidth: 2, borderColor: COLORS.surface, alignItems: 'center', justifyContent: 'center' },
   profileName: { fontSize: 20, fontWeight: '800', color: COLORS.text, marginTop: 12, textAlign: 'center', maxWidth: '100%' },
-  profileSub: { fontSize: 12, color: COLORS.subtext, marginTop: 2, lineHeight: 18, textAlign: 'center' },
 
   sectionTitle: { fontSize: 13, fontWeight: '700', color: COLORS.subtext, marginBottom: 8, marginTop: 4, textTransform: 'uppercase', letterSpacing: 0.5 },
   card: { backgroundColor: COLORS.surface, borderRadius: 16, marginBottom: 16, overflow: 'hidden', shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 6, elevation: 2 },
