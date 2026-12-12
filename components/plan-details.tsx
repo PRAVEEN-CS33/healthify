@@ -73,15 +73,15 @@ export const calorieRows = (p: GoalPlan): Row[] => {
   const pace = p.effectiveRateKg > 0 ? `For ${p.effectiveRateKg} kg a week` : undefined;
   return [
     { label: 'Maintenance', value: `${fmtCal(p.maintenance)} Cal`, sub: `Resting burn ${fmtCal(p.bmr)} × daily activity` },
-    { label: 'Workout burn', value: signed(-p.workout), tone: 'minus', sub: 'Your daily workout goal' },
+    { label: 'Workout burn', value: signed(p.workout), sub: 'Your daily workout goal' },
     food === 0
       ? { label: 'Food', value: '0 Cal', sub: 'Eat the same as maintenance' }
       : {
         label: food < 0 ? 'Food deficit' : 'Food surplus',
         value: signed(food),
-        tone: toneOf(food),
         sub: food < 0 ? 'Eat less than maintenance' : p.goal === 'maintain' ? 'Eat back your workout' : 'Eat more than maintenance',
       },
+    // Only the total is coloured: red for a deficit, green for a surplus.
     total === 0
       ? { label: 'Total balance', value: '0 Cal', sub: 'Weight stays the same', accent: true }
       : { label: total < 0 ? 'Total deficit' : 'Total surplus', value: signed(total), tone: toneOf(total), sub: pace },
