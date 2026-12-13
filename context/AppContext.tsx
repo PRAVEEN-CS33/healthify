@@ -1,6 +1,7 @@
 import type { GoalPlan } from '@/constants/goalPlan';
 import { calcMealMacros, distributeMealBudgets } from '@/constants/mealMacros';
 import { DEFAULT_MICRO_GOALS, microGoalsFor } from '@/constants/microGoals';
+import { refreshQuickLogWidget } from '@/widgets/updateWidget';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, ReactNode, useContext, useEffect, useRef, useState } from 'react';
 
@@ -102,9 +103,10 @@ interface AppContextType {
   getTotalMacros: (data?: DayData) => Record<string, number>;
   getTotalMicros: (data?: DayData) => Record<string, number>;
   addFoodToMeal: (mealName: string, foodItem: Omit<MealItem, 'id'>) => void;
-  addMultipleFoodsToMeal: (mealName: string, items: Omit<MealItem, 'id'>[]) => void;
+  /** Adds items to a meal (today's day being viewed unless `date` is given) and returns their new ids. */
+  addMultipleFoodsToMeal: (mealName: string, items: Omit<MealItem, 'id'>[], date?: Date) => string[];
   updateFoodInMeal: (mealName: string, itemId: string, updatedItem: Partial<MealItem>) => void;
-  removeFoodFromMeal: (mealName: string, itemId: string) => void;
+  removeFoodFromMeal: (mealName: string, itemId: string, date?: Date) => void;
   updateTracker: (key: string, value: any, date?: Date) => void;
   /** Records a weigh-in: adds it to the weight history (one entry per log) and sets that day's weight. */
   logWeight: (weight: number, date?: Date, opts?: { skipIfSame?: boolean }) => Promise<void>;
@@ -241,6 +243,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       if (isToday) setTodayData(prev => ({ ...prev, ...data }));
       else setWeekData(prev => ({ ...prev, [key]: data }));
       await AsyncStorage.setItem(`day_${key}`, JSON.stringify(data));
+      if (isToday) refreshQuickLogWidget();
       // Streaks depend on which days have food, so any day's change can move them.
       await updateStreaks(key, data);
     } catch (e) {
@@ -252,8 +255,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     addMultipleFoodsToMeal(mealName, [foodItem]);
   };
 
-  const addMultipleFoodsToMeal = (mealName: string, items: Omit<MealItem, 'id'>[]) => {
-    const date = selectedDate;
+  const addMultipleFoodsToMeal = (mealName: string, items: Omit<MealItem, 'id'>[], date: Date = selectedDate) => {
     const currentData = getDateData(date);
     const budget = currentData.meals[mealName]?.budget || mealConfigs.find(m => m.name === mealName)?.budget || 0;
     const mealData = currentData.meals[mealName] || { budget, items: [] };
@@ -274,6 +276,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       },
     };
     saveDataForDate(date, updated);
+    return newItems.map(i => i.id);
   };
 
   const updateFoodInMeal = (mealName: string, itemId: string, updatedItem: Partial<MealItem>) => {
@@ -296,8 +299,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     saveDataForDate(date, updated);
   };
 
-  const removeFoodFromMeal = (mealName: string, itemId: string) => {
-    const date = selectedDate;
+  const removeFoodFromMeal = (mealName: string, itemId: string, date: Date = selectedDate) => {
     const currentData = getDateData(date);
     if (!currentData || !currentData.meals || !currentData.meals[mealName]) {
       console.warn(`[AppContext] Meal ${mealName} not found for removal`);
@@ -376,6 +378,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
 
     setGoals(updated);
     await AsyncStorage.setItem('daily_goals', JSON.stringify(updated)).catch(() => { });
+    refreshQuickLogWidget();
   };
 
   const applyGoalPlan = async (plan: GoalPlan) => {
@@ -398,6 +401,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     try {
       await AsyncStorage.setItem('daily_goals', JSON.stringify(updated));
       await AsyncStorage.setItem('goal_plan', JSON.stringify(plan));
+      refreshQuickLogWidget();
       if (plan.goal === 'maintain') {
         await AsyncStorage.removeItem('@weight_goal_config');
       } else {
@@ -540,6 +544,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     };
     init();
     loadWeekData();
+    refreshQuickLogWidget();
   }, []);
 
   const microGoals = goalPlan ? microGoalsFor(goalPlan.sex, goalPlan.age) : DEFAULT_MICRO_GOALS;
