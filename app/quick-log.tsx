@@ -44,7 +44,7 @@ export default function QuickLogScreen() {
   // No AI key: say so instead of failing after the user has spoken.
   useEffect(() => {
     loadAIConfig().then(cfg => {
-      if (providerOrderFor(cfg, 'voice').length === 0 || providerOrderFor(cfg, 'text').length === 0) setPhase('no-ai');
+      if (providerOrderFor(cfg, 'voice').length === 0 || providerOrderFor(cfg, 'food').length === 0) setPhase('no-ai');
     }).catch(() => { });
   }, []);
 

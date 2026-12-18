@@ -418,7 +418,7 @@ export default function ProfileScreen() {
         </View>
         {goalPlan ? (
           <View style={{ marginBottom: 16 }}>
-            <PlanDetails plan={goalPlan} meals={mealConfigs} mealsRight={mealsEdit} />
+            <PlanDetails plan={goalPlan} meals={mealConfigs} mealsRight={mealsEdit} collapsible />
           </View>
         ) : (
           <View style={{ marginBottom: 16, gap: 12 }}>
@@ -442,10 +442,13 @@ export default function ProfileScreen() {
               title="Calories"
               rows={[{ label: 'Calories to eat', value: `${fmtCal(DAILY_GOALS.calories)} Cal`, strong: true }]}
               footer="Default targets until you set up your goal."
+              collapsible
+              defaultOpen
+              summary={`${fmtCal(DAILY_GOALS.calories)} Cal`}
             />
-            <PlanSection icon="pie-chart-outline" title="Macros" rows={macroRows(DAILY_GOALS)} />
-            <PlanSection icon="flame-outline" title="Workout" rows={[{ label: 'Daily burn goal', value: `${fmtCal(DAILY_GOALS.workout)} cal` }]} />
-            <PlanSection icon="time-outline" title="Meals" rows={mealRows(mealConfigs)} right={mealsEdit} />
+            <PlanSection icon="pie-chart-outline" title="Macros" rows={macroRows(DAILY_GOALS)} collapsible summary={`P ${DAILY_GOALS.protein} · C ${DAILY_GOALS.carbs} · F ${DAILY_GOALS.fats} g`} />
+            <PlanSection icon="flame-outline" title="Workout" rows={[{ label: 'Daily burn goal', value: `${fmtCal(DAILY_GOALS.workout)} cal` }]} collapsible summary={`${fmtCal(DAILY_GOALS.workout)} cal`} />
+            <PlanSection icon="time-outline" title="Meals" rows={mealRows(mealConfigs)} right={mealsEdit} collapsible summary={`${mealConfigs.filter(m => m.enabled).length} a day`} />
           </View>
         )}
 

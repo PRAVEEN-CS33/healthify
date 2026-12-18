@@ -4,6 +4,7 @@ import {
   AIConfig,
   AIProvider,
   AITask,
+  ALL_TASKS,
   DEFAULT_TASK_MODELS,
   DEFAULT_TASKS,
   getAIConfig,
@@ -39,7 +40,7 @@ const COLORS = themedColors({ green: '#2D9B6F' });
 
 type TestState = { status: 'idle' | 'testing' | 'ok' | 'fail'; message?: string };
 const PROVIDERS: AIProvider[] = ['gemini', 'groq'];
-const TASKS: AITask[] = ['text', 'vision', 'voice'];
+const TASKS: AITask[] = ALL_TASKS;
 
 /** Free-text model id input with preset chips and a reset-to-default link. */
 const ModelField = ({
@@ -248,7 +249,7 @@ export default function SettingsScreen() {
   const handleSave = async () => {
     setSaving(true);
     try {
-      await saveAIConfig({ ...cfg, preferred: cfg.tasks.text.provider });
+      await saveAIConfig({ ...cfg, preferred: cfg.tasks.food.provider });
       Toast.show({ type: 'success', text1: 'AI settings saved' });
       router.back();
     } catch (e: any) {
@@ -266,7 +267,7 @@ export default function SettingsScreen() {
         </TouchableOpacity>
         <View style={{ flex: 1 }}>
           <Text style={styles.headerTitle}>AI Provider</Text>
-          <Text style={styles.headerSub}>Keys and what handles text, image and voice</Text>
+          <Text style={styles.headerSub}>Keys, and which model handles each feature</Text>
         </View>
       </View>
       <View style={styles.headerBorder}>
@@ -295,14 +296,14 @@ export default function SettingsScreen() {
               )}
 
               <View style={styles.sectionRow}>
-                <Text style={styles.sectionTitle}>Routing</Text>
+                <Text style={styles.sectionTitle}>Model per feature</Text>
                 {!isDefaultRouting && (
                   <TouchableOpacity onPress={() => setCfg(c => ({ ...c, tasks: { ...DEFAULT_TASKS } }))} hitSlop={8}>
                     <Text style={styles.resetText}>Reset all to default</Text>
                   </TouchableOpacity>
                 )}
               </View>
-              <Text style={styles.intro}>Pick the provider and model for each kind of request. Leave the model blank to use the provider&apos;s default.</Text>
+              <Text style={styles.intro}>Pick the provider and model for each feature. Leave the model blank to use the provider&apos;s default.</Text>
               {TASKS.map(t => (
                 <TaskCard key={t} task={t} cfg={cfg} onChange={route => setCfg(c => ({ ...c, tasks: { ...c.tasks, [t]: route } }))} />
               ))}

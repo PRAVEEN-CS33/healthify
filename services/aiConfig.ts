@@ -5,13 +5,15 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
  * Edited from Profile → AI Provider and persisted on-device. The service layer
  * reads it on every call, so changes apply immediately without a restart.
  *
- * Routing: each task (text, image, voice) names the provider + model to use.
- * If that provider is off or fails, the other enabled provider is tried with
- * its own default model for the task.
+ * Routing: each feature (search, food analysis, health score, image, voice)
+ * names the provider + model to use. If that provider is off or fails, the
+ * other enabled provider is tried with its own default model for the feature.
  */
 
 export type AIProvider = 'gemini' | 'groq';
-export type AITask = 'text' | 'vision' | 'voice';
+/** One route per feature. `text`-only configs from older versions are migrated on load. */
+export type AITask = 'search' | 'food' | 'health' | 'vision' | 'voice';
+export const ALL_TASKS: AITask[] = ['search', 'food', 'health', 'vision', 'voice'];
 
 export interface ProviderConfig {
   key: string;
@@ -29,7 +31,7 @@ export interface TaskRoute {
 }
 
 export interface AIConfig {
-  /** Provider tried first for text; kept in sync with tasks.text.provider. */
+  /** Provider tried first for typed food analysis; kept in sync with tasks.food.provider. */
   preferred: AIProvider;
   gemini: ProviderConfig;
   groq: ProviderConfig;
@@ -54,15 +56,29 @@ export const PROVIDER_META: Record<AIProvider, { label: string; short: string; h
 };
 
 export const TASK_META: Record<AITask, { label: string; hint: string; icon: string }> = {
-  text: { label: 'Text', hint: 'Typed descriptions, food search, health tips', icon: 'chatbox-ellipses-outline' },
+  search: { label: 'Food search', hint: 'Name suggestions as you type in the search box', icon: 'search-outline' },
+  food: { label: 'Food analysis', hint: 'Calories and nutrients from a typed or spoken description', icon: 'restaurant-outline' },
+  health: { label: 'Health score', hint: 'Food suggestions on the Insights health score', icon: 'heart-outline' },
   vision: { label: 'Image', hint: 'Analysing photos of your plate', icon: 'image-outline' },
   voice: { label: 'Voice', hint: 'Turning what you say into text', icon: 'mic-outline' },
 };
 
-/** Default model per provider and task; users can override them in Settings. */
+/** Default model per provider and feature; users can override them in Settings. */
 export const DEFAULT_TASK_MODELS: Record<AIProvider, Record<AITask, string>> = {
-  gemini: { text: 'gemini-2.5-flash', vision: 'gemini-2.5-flash', voice: 'gemini-2.5-flash' },
-  groq: { text: 'openai/gpt-oss-20b', vision: 'qwen/qwen3.8-27b', voice: 'whisper-large-v3' },
+  gemini: {
+    search: 'gemini-2.5-flash-lite',
+    food: 'gemini-2.5-flash',
+    health: 'gemini-2.5-flash',
+    vision: 'gemini-2.5-flash',
+    voice: 'gemini-2.5-flash',
+  },
+  groq: {
+    search: 'openai/gpt-oss-20b',
+    food: 'openai/gpt-oss-20b',
+    health: 'openai/gpt-oss-120b',
+    vision: 'qwen/qwen3.8-27b',
+    voice: 'whisper-large-v3',
+  },
 };
 
 /**
@@ -88,33 +104,29 @@ export const RETIRED_MODELS: Record<string, string> = {
 export const liveModelId = (id: string) => RETIRED_MODELS[id.trim()] ?? id.trim();
 
 /** Presets shown as chips in Settings (free text is still allowed). */
+const GEMINI_TEXT = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.5-pro', 'gemini-2.0-flash'];
+const GROQ_TEXT = ['openai/gpt-oss-20b', 'openai/gpt-oss-120b', 'qwen/qwen3.8-27b', 'minimaxai/minimax-m2.7'];
 export const TASK_MODEL_PRESETS: Record<AIProvider, Record<AITask, string[]>> = {
   gemini: {
-    text: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash', 'gemini-2.5-flash-lite'],
+    search: GEMINI_TEXT,
+    food: GEMINI_TEXT,
+    health: GEMINI_TEXT,
     vision: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash'],
     voice: ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.5-flash-lite'],
   },
   groq: {
-    text: ['openai/gpt-oss-20b', 'openai/gpt-oss-120b', 'qwen/qwen3.8-27b', 'minimaxai/minimax-m2.7'],
+    search: GROQ_TEXT,
+    food: GROQ_TEXT,
+    health: GROQ_TEXT,
     vision: ['qwen/qwen3.8-27b'],
     voice: ['whisper-large-v3', 'whisper-large-v3-turbo'],
   },
 };
 
-/** Legacy export kept for older imports. */
-export const DEFAULT_MODELS = {
-  gemini: DEFAULT_TASK_MODELS.gemini.text,
-  groqText: DEFAULT_TASK_MODELS.groq.text,
-  groqVision: DEFAULT_TASK_MODELS.groq.vision,
-} as const;
-export const MODEL_PRESETS = {
-  gemini: TASK_MODEL_PRESETS.gemini.text,
-  groq: TASK_MODEL_PRESETS.groq.text,
-  groqVision: TASK_MODEL_PRESETS.groq.vision,
-};
-
 export const DEFAULT_TASKS: Record<AITask, TaskRoute> = {
-  text: { provider: 'gemini', model: '' },
+  search: { provider: 'gemini', model: '' },
+  food: { provider: 'gemini', model: '' },
+  health: { provider: 'gemini', model: '' },
   vision: { provider: 'gemini', model: '' },
   voice: { provider: 'gemini', model: '' },
 };
@@ -125,13 +137,6 @@ export const modelFor = (cfg: AIConfig, task: AITask, provider: AIProvider): str
   const custom = route.provider === provider ? liveModelId(route.model) : '';
   return custom || DEFAULT_TASK_MODELS[provider][task];
 };
-
-/** Legacy helper (text/vision only). */
-export const resolveModels = (cfg: AIConfig) => ({
-  gemini: modelFor(cfg, 'text', 'gemini'),
-  groqText: modelFor(cfg, 'text', 'groq'),
-  groqVision: modelFor(cfg, 'vision', 'groq'),
-});
 
 const STORAGE_KEY = '@ai_config';
 
@@ -152,21 +157,33 @@ const asProvider = (p: any, fallback: AIProvider): AIProvider => (p === 'groq' |
 const merge = (stored: Partial<AIConfig> | null | undefined): AIConfig => {
   const preferred = asProvider(stored?.preferred, 'gemini');
   const st: any = stored?.tasks || {};
-  // Older configs stored models per provider: carry them into the task routes.
-  const legacyText = stored?.[preferred]?.model?.trim() || '';
-  const legacyVision = preferred === 'groq' ? stored?.groq?.visionModel?.trim() || '' : legacyText;
   // Retired ids become blank so the current default is used (and the Settings field shows it).
   const live = (m: unknown) => {
     const id = String(m ?? '').trim();
     return id in RETIRED_MODELS ? '' : id;
   };
+  // Configs before per-feature routing had one `text` route (and before that, a
+  // model per provider): it becomes the starting point for search, food and health.
+  const legacyText: Partial<TaskRoute> | undefined = st.text ?? (
+    stored?.[preferred]?.model ? { provider: preferred, model: stored[preferred]!.model } : undefined
+  );
+  const legacyVisionModel = preferred === 'groq' ? stored?.groq?.visionModel : stored?.[preferred]?.model;
+  const route = (key: AITask, fallback?: Partial<TaskRoute>): TaskRoute => {
+    const src = st[key] ?? fallback;
+    return {
+      provider: asProvider(src?.provider, DEFAULT_TASKS[key].provider),
+      model: live(src?.model),
+    };
+  };
   const tasks: Record<AITask, TaskRoute> = {
-    text: { provider: asProvider(st.text?.provider, preferred), model: live(st.text?.model ?? legacyText) },
-    vision: { provider: asProvider(st.vision?.provider, preferred), model: live(st.vision?.model ?? legacyVision) },
-    voice: { provider: asProvider(st.voice?.provider, DEFAULT_TASKS.voice.provider), model: live(st.voice?.model) },
+    search: route('search', legacyText),
+    food: route('food', legacyText),
+    health: route('health', legacyText),
+    vision: route('vision', legacyVisionModel ? { provider: preferred, model: legacyVisionModel } : undefined),
+    voice: route('voice'),
   };
   return {
-    preferred: tasks.text.provider,
+    preferred: tasks.food.provider,
     gemini: { ...DEFAULT_AI_CONFIG.gemini, ...(stored?.gemini || {}) },
     groq: { ...DEFAULT_AI_CONFIG.groq, ...(stored?.groq || {}) },
     tasks,
@@ -206,14 +223,12 @@ export const providerOrderFor = (cfg: AIConfig, task: AITask): AIProvider[] => {
   return all.filter(p => isProviderReady(cfg, p));
 };
 
-/** Legacy: text order. */
-export const providerOrder = (cfg: AIConfig): AIProvider[] => providerOrderFor(cfg, 'text');
-
-/** Short human summary for the Profile row, e.g. "Text Gemini · Image Gemini · Voice Groq". */
+/** Short human summary for the Profile row, e.g. "Gemini for everything" or "Search Groq · Food Gemini · …". */
 export const describeAIConfig = (cfg: AIConfig): string => {
   const anyReady = isProviderReady(cfg, 'gemini') || isProviderReady(cfg, 'groq');
   if (!anyReady) return 'No provider active';
-  return (['text', 'vision', 'voice'] as AITask[])
-    .map(t => `${TASK_META[t].label} ${PROVIDER_META[providerOrderFor(cfg, t)[0] ?? cfg.tasks[t].provider].short}`)
-    .join(' · ');
+  const used = ALL_TASKS.map(t => providerOrderFor(cfg, t)[0] ?? cfg.tasks[t].provider);
+  const distinct = Array.from(new Set(used));
+  if (distinct.length === 1) return `${PROVIDER_META[distinct[0]].short} for everything`;
+  return ALL_TASKS.map((t, i) => `${TASK_META[t].label} ${PROVIDER_META[used[i]].short}`).join(' · ');
 };

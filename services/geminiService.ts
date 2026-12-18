@@ -29,6 +29,8 @@ interface AnalyzeParams {
 }
 
 interface RunOptions {
+  /** Which feature's route to use; defaults to `food`, or `vision` when images are attached. */
+  task?: AITask;
   /** Single image (kept for older callers). */
   imageBase64?: string | null;
   /** Several images, e.g. multiple photos of one meal. */
@@ -182,12 +184,13 @@ export class NoProviderError extends Error {
 }
 
 /**
- * Run a prompt against the providers routed for the task (image → "vision",
- * otherwise "text"); the other enabled provider is the fallback. Returns raw text.
+ * Run a prompt against the providers routed for the feature (`opts.task`;
+ * images always go through "vision"); the other enabled provider is the
+ * fallback. Returns raw text.
  */
 export const runAI = async (prompt: string, opts: RunOptions = {}): Promise<string> => {
   const cfg = await loadAIConfig();
-  const task: AITask = collectImages(opts).length ? 'vision' : 'text';
+  const task: AITask = collectImages(opts).length ? 'vision' : (opts.task ?? 'food');
   const order = providerOrderFor(cfg, task);
   if (order.length === 0) throw new NoProviderError();
 
@@ -225,11 +228,11 @@ export const testProviderKey = async (
     preferred: p,
     gemini: { key: p === 'gemini' ? key : '', enabled: p === 'gemini' },
     groq: { key: p === 'groq' ? key : '', enabled: p === 'groq' },
-    tasks: { ...DEFAULT_TASKS, text: { provider: p, model: model || '' } },
+    tasks: { ...DEFAULT_TASKS, food: { provider: p, model: model || '' } },
   };
-  const used = modelFor(cfg, 'text', p);
+  const used = modelFor(cfg, 'food', p);
   try {
-    const text = await callProvider(p, cfg, 'text', 'Reply with exactly this JSON and nothing else: {"ok": true}', { maxTokens: 32, temperature: 0 });
+    const text = await callProvider(p, cfg, 'food', 'Reply with exactly this JSON and nothing else: {"ok": true}', { maxTokens: 32, temperature: 0 });
     const parsed = JSON.parse(cleanJson(text));
     return parsed?.ok === true
       ? { ok: true, message: `${PROVIDER_META[p].label} responded using ${used}.` }
@@ -399,7 +402,7 @@ export const analyzeFood = async ({ foodName, quantity, unit, imageBase64 }: Ana
                           "notes": "short summary"
                         }`;
   try {
-    return await runAIJson(prompt, { imageBase64, maxTokens: 2048, temperature: 0.1 });
+    return await runAIJson(prompt, { task: 'food', imageBase64, maxTokens: 2048, temperature: 0.1 });
   } catch (error: any) {
     console.error('[AI] analyzeFood error:', error);
     throw new Error(error?.message || 'Failed to analyze food.');
@@ -418,7 +421,7 @@ export const searchFood = async (query: string) => {
   Respond ONLY with a valid JSON object containing an "items" array, Indian items first:
   { "items": [{"name": "food name", "category": "category", "commonUnit": "gram/piece/cup/ml/katori/bowl/plate"}, ...] }`;
   try {
-    const parsed = await runAIJson<any>(prompt, { maxTokens: 512, temperature: 0.3 });
+    const parsed = await runAIJson<any>(prompt, { task: 'search', maxTokens: 512, temperature: 0.3 });
     if (Array.isArray(parsed)) return parsed;
     if (parsed && Array.isArray(parsed.items)) return parsed.items;
     return getFallbackSearch(query);
@@ -432,25 +435,89 @@ export const searchFood = async (query: string) => {
 export const analyzeBulkFood = async (description: string, images?: string | null | (string | null | undefined)[]) => {
   const list = (Array.isArray(images) ? images : [images]).filter((b): b is string => !!b).slice(0, MAX_IMAGES_PER_REQUEST);
   try {
-    return await runAIJson(bulkPrompt(description, list.length), { images: list, maxTokens: 8192, temperature: 0.1 });
+    return await runAIJson(bulkPrompt(description, list.length), { task: 'food', images: list, maxTokens: 8192, temperature: 0.1 });
   } catch (error: any) {
     console.error('[AI] analyzeBulkFood error:', error);
     throw error instanceof Error ? error : new Error('Bulk analysis failed.');
   }
 };
 
-export const getHealthScoreSuggestions = async (data: any) => {
-  const prompt = `Based strictly on the following 7-day average nutritional data and health scores, provide highly specific, actionable suggestions on what foods to add and what to avoid to improve the scores. Do not provide generic advice. Suggest specifically South Indian foods that align with these data deficits.
-    Data: ${JSON.stringify(data)}
+export interface HealthSuggestionInput {
+  periodDays: number;
+  overallScore: number;
+  /** Every body area with its score and the nutrients pulling it down (% of daily goal reached). */
+  areas: { name: string; score: number; low: { nutrient: string; pct: number }[] }[];
+  averageMacros: { calories: number; protein: number; carbs: number; fats: number; fibre: number };
+  /** What was actually logged in the period, most-eaten first. */
+  eaten: { name: string; times: number; calories: number }[];
+}
 
-    Respond ONLY with a valid JSON object:
-    {
-      "addFoods": ["Specific South Indian food 1", "Specific South Indian food 2", "Specific South Indian food 3"],
-      "avoidFoods": ["Specific food 1", "Specific food 2"],
-      "advice": "General short advice (2 sentences) specifically addressing the lowest scores to improve overall health."
-    }`;
+export interface HealthSuggestions {
+  advice: string;
+  /** Foods to add, grouped by body area (lowest-scoring areas first). */
+  focus: { area: string; foods: { name: string; why: string }[] }[];
+  /** Foods to cut back on, taken only from what was eaten. */
+  avoid: { food: string; why: string }[];
+}
+
+const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+
+/** Coerce whatever the model returned (or an older cached shape) into HealthSuggestions. */
+const normalizeHealthSuggestions = (raw: any): HealthSuggestions => {
+  const focus = Array.isArray(raw?.focus)
+    ? raw.focus
+      .map((f: any) => ({
+        area: str(f?.area),
+        foods: (Array.isArray(f?.foods) ? f.foods : [])
+          .map((x: any) => (typeof x === 'string' ? { name: x.trim(), why: '' } : { name: str(x?.name), why: str(x?.why) }))
+          .filter((x: any) => x.name),
+      }))
+      .filter((f: any) => f.area && f.foods.length)
+    : [];
+  // Older cache entries had flat addFoods strings.
+  if (!focus.length && Array.isArray(raw?.addFoods) && raw.addFoods.length) {
+    focus.push({ area: 'Overall', foods: raw.addFoods.map((x: any) => ({ name: str(x), why: '' })).filter((x: any) => x.name) });
+  }
+  const avoidSrc = Array.isArray(raw?.avoid) ? raw.avoid : Array.isArray(raw?.avoidFoods) ? raw.avoidFoods : [];
+  const avoid = avoidSrc
+    .map((x: any) => (typeof x === 'string' ? { food: x.trim(), why: '' } : { food: str(x?.food ?? x?.name), why: str(x?.why) }))
+    .filter((x: any) => x.food);
+  return { advice: str(raw?.advice), focus, avoid };
+};
+
+export { normalizeHealthSuggestions };
+
+/**
+ * Food advice for the Insights health score: what to add for each body area
+ * that scores low, and what to cut back on among the foods actually eaten.
+ */
+export const getHealthScoreSuggestions = async (data: HealthSuggestionInput): Promise<HealthSuggestions | null> => {
+  const areas = [...data.areas].sort((a, b) => a.score - b.score);
+  const prompt = `You are a nutritionist reviewing an Indian user's food diary for the last ${data.periodDays} days.
+
+Body-area scores (0-100) with the nutrients each area is short of, as % of the daily goal reached, lowest area first:
+${JSON.stringify(areas)}
+
+Daily averages eaten: ${JSON.stringify(data.averageMacros)}
+Overall score: ${data.overallScore}/100
+
+Foods the user actually ate in this period (times logged, total calories):
+${JSON.stringify(data.eaten)}
+
+Tasks:
+1. "focus": for EVERY body area listed, in the same lowest-first order, name 2-3 specific foods that supply that area's lowest nutrients. Prefer South Indian and other Indian home foods (e.g. ragi, drumstick leaves, curd, sesame, groundnut, fish curry, eggs, amla, rajma). For each food give a 5-10 word "why" naming the nutrient(s) it adds. Do not repeat the same food for more than two areas.
+2. "avoid": from the "eaten" list ONLY, pick the items worth cutting back on because they add calories, sugar, refined carbs, salt or fried fat without helping the low areas. Use the food names exactly as logged. Give a short "why" for each. If nothing in the list is a problem, return an empty array. Never name a food the user did not eat.
+3. "advice": two sentences on the two lowest areas and the single most useful change.
+
+Respond ONLY with valid JSON:
+{
+  "advice": "…",
+  "focus": [{ "area": "Area name exactly as given", "foods": [{ "name": "Food", "why": "nutrient it adds" }] }],
+  "avoid": [{ "food": "name as logged", "why": "reason" }]
+}`;
   try {
-    return await runAIJson(prompt, { maxTokens: 1024, temperature: 0.2 });
+    const raw = await runAIJson(prompt, { task: 'health', maxTokens: 4096, temperature: 0.2 });
+    return normalizeHealthSuggestions(raw);
   } catch (error: any) {
     console.error('[AI] getHealthScoreSuggestions error:', error);
     return null;

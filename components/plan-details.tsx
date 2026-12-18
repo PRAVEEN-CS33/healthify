@@ -2,8 +2,12 @@ import { themedColors, themedStyles } from '@/constants/theme';
 import { ACTIVITY_META, fmtCal, GOAL_META, GoalPlan } from '@/constants/goalPlan';
 import { MicroInfo, MINERALS, microGoalsFor, VITAMINS } from '@/constants/microGoals';
 import { Ionicons } from '@expo/vector-icons';
-import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import React, { useState } from 'react';
+import { LayoutAnimation, Platform, StyleSheet, Text, TouchableOpacity, UIManager, View } from 'react-native';
+
+if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
+}
 
 const COLORS = themedColors();
 
@@ -15,38 +19,72 @@ const COLORS = themedColors();
 /** strong = a total row (line above, bold label); accent = highlight the value only. */
 type Row = { label: string; value: string; sub?: string; strong?: boolean; accent?: boolean; tone?: 'plus' | 'minus' };
 
-export const Section = ({ icon, title, rows, footer, right }: {
+export const Section = ({ icon, title, rows, footer, right, collapsible, summary, defaultOpen = false }: {
   icon: string; title: string; rows: Row[]; footer?: string; right?: React.ReactNode;
-}) => (
-  <View style={st.section}>
-    <View style={st.head}>
+  /** Show a chevron and let the card fold to just its title row. */
+  collapsible?: boolean;
+  /** One-line value shown beside the title while folded, e.g. "2,260 Cal". */
+  summary?: string;
+  defaultOpen?: boolean;
+}) => {
+  const [open, setOpen] = useState(!collapsible || defaultOpen);
+  const toggle = () => {
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    setOpen(o => !o);
+  };
+  const head = (
+    <>
       <View style={st.headIcon}>
         <Ionicons name={icon as any} size={16} color={COLORS.primary} />
       </View>
       <Text style={st.headTitle}>{title}</Text>
       {right}
-    </View>
-    {rows.map((r, i) => (
-      <View key={r.label + i} style={[st.row, i === 0 && st.rowFirst, r.strong && st.rowStrong]}>
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <Text style={[st.label, r.strong && st.labelStrong]}>{r.label}</Text>
-          {r.sub ? <Text style={st.sub}>{r.sub}</Text> : null}
-        </View>
-        <Text
-          style={[
-            st.value,
-            (r.strong || r.accent) && st.valueStrong,
-            r.tone === 'plus' && { color: COLORS.green },
-            r.tone === 'minus' && { color: COLORS.red },
-          ]}
+      {collapsible && (
+        <>
+          {!open && summary ? <Text style={st.headSummary} numberOfLines={1}>{summary}</Text> : null}
+          <Ionicons name={open ? 'chevron-down' : 'chevron-forward'} size={18} color={COLORS.subtext} />
+        </>
+      )}
+    </>
+  );
+  return (
+    <View style={[st.section, collapsible && !open && st.sectionClosed]}>
+      {collapsible ? (
+        <TouchableOpacity
+          style={st.head}
+          onPress={toggle}
+          activeOpacity={0.7}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: open }}
+          accessibilityLabel={`${title}, ${open ? 'collapse' : 'expand'}`}
         >
-          {r.value}
-        </Text>
-      </View>
-    ))}
-    {footer ? <Text style={st.footer}>{footer}</Text> : null}
-  </View>
-);
+          {head}
+        </TouchableOpacity>
+      ) : (
+        <View style={st.head}>{head}</View>
+      )}
+      {open && rows.map((r, i) => (
+        <View key={r.label + i} style={[st.row, i === 0 && st.rowFirst, r.strong && st.rowStrong]}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={[st.label, r.strong && st.labelStrong]}>{r.label}</Text>
+            {r.sub ? <Text style={st.sub}>{r.sub}</Text> : null}
+          </View>
+          <Text
+            style={[
+              st.value,
+              (r.strong || r.accent) && st.valueStrong,
+              r.tone === 'plus' && { color: COLORS.green },
+              r.tone === 'minus' && { color: COLORS.red },
+            ]}
+          >
+            {r.value}
+          </Text>
+        </View>
+      ))}
+      {open && footer ? <Text style={st.footer}>{footer}</Text> : null}
+    </View>
+  );
+};
 
 const fmtDate = (iso: string) => new Date(iso).toLocaleDateString('en', { day: 'numeric', month: 'short', year: 'numeric' });
 const round1 = (n: number) => Math.round(n * 10) / 10;
@@ -133,26 +171,33 @@ export const microRows = (p: Pick<GoalPlan, 'sex' | 'age'>, list: MicroInfo[]): 
 };
 
 /** The whole plan, section by section. */
-export default function PlanDetails({ plan, meals, mealsRight }: {
+export default function PlanDetails({ plan, meals, mealsRight, collapsible }: {
   plan: GoalPlan;
   meals: { name: string; budget: number; time?: string; enabled?: boolean }[];
   /** Optional control beside the Meals title (e.g. an edit button on Profile). */
   mealsRight?: React.ReactNode;
+  /** Fold every section to its title with a chevron (Profile); the chat summary shows them open. */
+  collapsible?: boolean;
 }) {
+  const c = collapsible;
+  const enabledMeals = meals.filter(m => m.enabled !== false).length;
+  const weightSummary = plan.goal === 'maintain' ? `Stay at ${plan.weightKg} kg` : `${plan.weightKg} → ${plan.targetWeightKg} kg`;
   return (
     <View style={{ gap: 12 }}>
-      <Section icon="person-outline" title="Body" rows={bodyRows(plan)} />
-      <Section icon="speedometer-outline" title="Calories" rows={calorieRows(plan)} />
-      <Section icon="flag-outline" title="Weight goal" rows={weightRows(plan)} />
-      <Section icon="pie-chart-outline" title="Macros" rows={macroRows(plan)} />
-      <Section icon="flame-outline" title="Workout" rows={[{ label: 'Daily burn goal', value: `${fmtCal(plan.workout)} cal` }]} />
-      <Section icon="time-outline" title="Meals" rows={mealRows(meals)} right={mealsRight} />
-      <Section icon="leaf-outline" title="Vitamins" rows={microRows(plan, VITAMINS)} />
+      <Section icon="person-outline" title="Body" rows={bodyRows(plan)} collapsible={c} summary={`${plan.weightKg} kg · BMI ${plan.bmi}`} />
+      <Section icon="speedometer-outline" title="Calories" rows={calorieRows(plan)} collapsible={c} summary={`${fmtCal(plan.calories)} Cal`} />
+      <Section icon="flag-outline" title="Weight goal" rows={weightRows(plan)} collapsible={c} summary={weightSummary} />
+      <Section icon="pie-chart-outline" title="Macros" rows={macroRows(plan)} collapsible={c} summary={`P ${plan.protein} · C ${plan.carbs} · F ${plan.fats} g`} />
+      <Section icon="flame-outline" title="Workout" rows={[{ label: 'Daily burn goal', value: `${fmtCal(plan.workout)} cal` }]} collapsible={c} summary={`${fmtCal(plan.workout)} cal`} />
+      <Section icon="time-outline" title="Meals" rows={mealRows(meals)} right={mealsRight} collapsible={c} summary={`${enabledMeals} a day`} />
+      <Section icon="leaf-outline" title="Vitamins" rows={microRows(plan, VITAMINS)} collapsible={c} summary={`${VITAMINS.length} targets`} />
       <Section
         icon="diamond-outline"
         title="Minerals"
         rows={microRows(plan, MINERALS)}
         footer={`Set for a ${plan.age}-year-old ${plan.sex}. Track them in Insights.`}
+        collapsible={c}
+        summary={`${MINERALS.length} targets`}
       />
     </View>
   );
@@ -163,7 +208,9 @@ const st = themedStyles(() => StyleSheet.create({
     backgroundColor: COLORS.surface, borderRadius: 16, paddingHorizontal: 14, paddingTop: 12, paddingBottom: 4,
     borderWidth: 1, borderColor: COLORS.borderLight,
   },
+  sectionClosed: { paddingBottom: 12 },
   head: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6 },
+  headSummary: { fontSize: 13, fontWeight: '600', color: COLORS.subtext, maxWidth: '45%' },
   headIcon: { width: 28, height: 28, borderRadius: 14, backgroundColor: COLORS.lightPurple, alignItems: 'center', justifyContent: 'center' },
   headTitle: { flex: 1, fontSize: 15, fontWeight: '800', color: COLORS.text },
   row: {

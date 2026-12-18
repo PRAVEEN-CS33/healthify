@@ -3,11 +3,11 @@ import { useTheme } from '@/context/ThemeContext';
 import { useApp } from '@/context/AppContext';
 import { STATUS, statusColor } from '@/constants/status';
 import { MINERALS, VITAMINS } from '@/constants/microGoals';
-import { getHealthScoreSuggestions } from '@/services/geminiService';
+import { getHealthScoreSuggestions, HealthSuggestions, normalizeHealthSuggestions } from '@/services/geminiService';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, SafeAreaView, ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 const COLORS = themedColors({ green: '#2D9B6F' });
@@ -58,6 +58,25 @@ const HEALTH_CATEGORIES = [
   { name: 'Blood Sugar', icon: 'water-outline', keys: ['chromium', 'magnesium', 'vitaminB3', 'alphaLipoicAcid'] }
 ];
 
+type CategoryScore = { name: string; icon: string; score: number };
+/** One logged day in the period, scored on its own. */
+type DayScore = { key: string; label: string; overall: number; calories: number; categoryScores: CategoryScore[] };
+type HealthScores = {
+  overall: number;
+  categoryScores: CategoryScore[];
+  daysWithData: number;
+  period: 7 | 30 | 90;
+  /** Newest first; only days with food logged. */
+  days: DayScore[];
+};
+
+const dayLabel = (d: Date, today: Date) => {
+  const diff = Math.round((new Date(today.toDateString()).getTime() - new Date(d.toDateString()).getTime()) / 86_400_000);
+  if (diff === 0) return 'Today';
+  if (diff === 1) return 'Yesterday';
+  return d.toLocaleDateString('en', { weekday: 'short', day: 'numeric' });
+};
+
 export default function TodayInsightsScreen() {
   useTheme();
   const router = useRouter();
@@ -73,9 +92,12 @@ export default function TodayInsightsScreen() {
   const TABS = ['All', ...mealConfigs.filter(m => m.enabled).map(m => m.name), 'Health Score'];
   const [activeTab, setActiveTab] = useState('All');
   const [scorePeriod, setScorePeriod] = useState<7 | 30 | 90>(7);
-  const [healthScores, setHealthScores] = useState<any>(null);
-  const [aiSuggestions, setAiSuggestions] = useState<any>(null);
+  const [healthScores, setHealthScores] = useState<HealthScores | null>(null);
+  const [aiSuggestions, setAiSuggestions] = useState<HealthSuggestions | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
+  // Which entry the Body Focus Areas grid shows: null = the period average.
+  const [selectedEntry, setSelectedEntry] = useState<string | null>(null);
+  const entryStrip = useRef<ScrollView>(null);
 
   useEffect(() => {
     if (tab && TABS.includes(tab)) {
@@ -202,9 +224,11 @@ export default function TodayInsightsScreen() {
       const stored = await AsyncStorage.getItem(scoreCacheKey(period));
       if (stored) {
         const parsed = JSON.parse(stored);
-        if (parsed.scores?.period === period) {
+        // Entries before per-day scores were added have no `days`: score again.
+        if (parsed.scores?.period === period && Array.isArray(parsed.scores.days)) {
           setHealthScores(parsed.scores);
-          setAiSuggestions(parsed.suggestions ?? null);
+          setSelectedEntry(null);
+          setAiSuggestions(parsed.suggestions ? normalizeHealthSuggestions(parsed.suggestions) : null);
           return;
         }
       }
@@ -220,96 +244,122 @@ export default function TodayInsightsScreen() {
     calculateHealthScore(scorePeriod);
   };
 
+  type Totals = { calories: number; protein: number; carbs: number; fats: number; fibre: number };
+  const ALL_GOALS = [...VITAMINS, ...MINERALS];
+  const goalMap = new Map(ALL_GOALS.map(g => [g.id, goalOf(g)]));
+  const labelOf = new Map(ALL_GOALS.map(g => [g.id, g.label]));
+
+  /** % of the daily goal reached for one nutrient (capped at 100). */
+  const pctOf = (micros: Record<string, number>, key: string) => {
+    const goal = goalMap.get(key);
+    return goal ? Math.min(((micros[key] || 0) / goal) * 100, 100) : null;
+  };
+
+  /** The same scoring for a period average and for a single day. */
+  const scoreFrom = (totals: Totals, micros: Record<string, number>) => {
+    const categoryScores: CategoryScore[] = HEALTH_CATEGORIES.map(cat => {
+      let catTotal = 0;
+      cat.keys.forEach(k => { catTotal += pctOf(micros, k) ?? 0; });
+      return { name: cat.name, icon: cat.icon, score: cat.keys.length ? Math.round(catTotal / cat.keys.length) : 0 };
+    });
+    const macroTotal = Math.min((totals.protein / DAILY_GOALS.protein) * 100, 100) +
+      Math.min((totals.fibre / DAILY_GOALS.fibre) * 100, 100) +
+      Math.min((totals.calories / DAILY_GOALS.calories) * 100, 100);
+    const macroScore = Math.round(macroTotal / 3) || 0;
+    const totalCatAvg = categoryScores.reduce((a, b) => a + b.score, 0) / (categoryScores.length || 1);
+    const overall = Math.round((macroScore + totalCatAvg) / 2) || 0;
+    return { overall, categoryScores };
+  };
+
   const calculateHealthScore = (period: 7 | 30 | 90) => {
     setHealthScores(null);
     setAiSuggestions(null);
-    let totals = { calories: 0, protein: 0, carbs: 0, fats: 0, fibre: 0 };
-    let microsTot: Record<string, number> = {};
-    let daysWithData = 0;
+    setSelectedEntry(null);
+    const totals: Totals = { calories: 0, protein: 0, carbs: 0, fats: 0, fibre: 0 };
+    const microsTot: Record<string, number> = {};
+    const days: DayScore[] = [];
+    const eatenMap = new Map<string, { name: string; times: number; calories: number }>();
+    const today = new Date();
 
     for (let i = 0; i < period; i++) {
       const d = new Date(selectedDate);
       d.setDate(d.getDate() - i);
       const day = getDateData(d);
       const dayCals = getTotalCalories(day);
+      if (dayCals <= 0) continue;
 
-      if (dayCals > 0) {
-        daysWithData++;
-        totals.calories += dayCals;
-        const mac = getTotalMacros(day);
-        totals.protein += mac.protein;
-        totals.carbs += mac.carbs;
-        totals.fats += mac.fats;
-        totals.fibre += mac.fibre;
+      const mac = getTotalMacros(day);
+      const mic = getTotalMicros(day);
+      totals.calories += dayCals;
+      totals.protein += mac.protein;
+      totals.carbs += mac.carbs;
+      totals.fats += mac.fats;
+      totals.fibre += mac.fibre;
+      Object.entries(mic).forEach(([k, v]) => { microsTot[k] = (microsTot[k] || 0) + v; });
 
-        const mic = getTotalMicros(day);
-        Object.entries(mic).forEach(([k, v]) => {
-          microsTot[k] = (microsTot[k] || 0) + v;
-        });
-      }
+      const own = scoreFrom({ calories: dayCals, protein: mac.protein, carbs: mac.carbs, fats: mac.fats, fibre: mac.fibre }, mic);
+      days.push({ key: d.toDateString(), label: dayLabel(d, today), overall: own.overall, calories: Math.round(dayCals), categoryScores: own.categoryScores });
+
+      Object.values(day.meals).forEach(meal => meal.items.forEach(item => {
+        const name = (item.name || '').trim();
+        if (!name) return;
+        const k = name.toLowerCase();
+        const e = eatenMap.get(k) ?? { name, times: 0, calories: 0 };
+        e.times += 1;
+        e.calories += item.calories || 0;
+        eatenMap.set(k, e);
+      }));
     }
 
     // Average over the days that actually have food logged, so an unlogged day
     // doesn't drag the score down; the card says how many days were used.
+    const daysWithData = days.length;
     const divisor = daysWithData || 1;
-    totals.calories /= divisor;
-    totals.protein /= divisor;
-    totals.carbs /= divisor;
-    totals.fats /= divisor;
-    totals.fibre /= divisor;
+    (Object.keys(totals) as (keyof Totals)[]).forEach(k => { totals[k] = totals[k] / divisor; });
     Object.keys(microsTot).forEach(k => { microsTot[k] /= divisor; });
 
-    const ALL_GOALS = [...VITAMINS, ...MINERALS];
-    const goalMap = new Map(ALL_GOALS.map(g => [g.id, goalOf(g)]));
-
-    let categoryScores = HEALTH_CATEGORIES.map(cat => {
-      let catTotal = 0;
-      let validKeys = 0;
-      cat.keys.forEach(k => {
-        const goal = goalMap.get(k);
-        if (goal) {
-          const intake = microsTot[k] || 0;
-          let itemPct = Math.min((intake / goal) * 100, 100);
-          catTotal += itemPct;
-        }
-        validKeys++;
-      });
-      return {
-        name: cat.name,
-        icon: cat.icon,
-        score: validKeys ? Math.round(catTotal / validKeys) : 0
-      };
-    });
-
-    let macroTotal = Math.min((totals.protein / DAILY_GOALS.protein) * 100, 100) +
-      Math.min((totals.fibre / DAILY_GOALS.fibre) * 100, 100) +
-      Math.min((totals.calories / DAILY_GOALS.calories) * 100, 100);
-    let macroScore = Math.round(macroTotal / 3) || 0;
-
-    const totalCatAvg = categoryScores.reduce((a, b) => a + b.score, 0) / (categoryScores.length || 1);
-    let overall = Math.round((macroScore + totalCatAvg) / 2) || 0;
-
-    const scores = { overall, categoryScores, daysWithData, period };
+    const avg = scoreFrom(totals, microsTot);
+    const scores: HealthScores = { ...avg, daysWithData, period, days };
     setHealthScores(scores);
     persistScore(scores, null);
-    if (daysWithData > 0) fetchAiSuggestions(scores, totals);
+    if (daysWithData > 0) {
+      const areas = HEALTH_CATEGORIES.map((cat, i) => ({
+        name: cat.name,
+        score: avg.categoryScores[i].score,
+        low: cat.keys
+          .map(k => ({ nutrient: labelOf.get(k) ?? k, pct: pctOf(microsTot, k) }))
+          .filter((x): x is { nutrient: string; pct: number } => x.pct !== null && x.pct < 70)
+          .sort((a, b) => a.pct - b.pct)
+          .slice(0, 4)
+          .map(x => ({ nutrient: x.nutrient, pct: Math.round(x.pct) })),
+      }));
+      const eaten = Array.from(eatenMap.values())
+        .sort((a, b) => b.calories - a.calories)
+        .slice(0, 30)
+        .map(e => ({ ...e, calories: Math.round(e.calories) }));
+      fetchAiSuggestions(scores, {
+        periodDays: period,
+        overallScore: avg.overall,
+        areas,
+        averageMacros: {
+          calories: Math.round(totals.calories), protein: Math.round(totals.protein), carbs: Math.round(totals.carbs),
+          fats: Math.round(totals.fats), fibre: Math.round(totals.fibre),
+        },
+        eaten,
+      });
+    }
   };
 
   // Save the per-period analysis, and a small "latest" record that Home shows.
-  const persistScore = (scores: any, suggestions: any) => {
+  const persistScore = (scores: HealthScores, suggestions: HealthSuggestions | null) => {
     const timestamp = Date.now();
     AsyncStorage.setItem(scoreCacheKey(scores.period), JSON.stringify({ scores, suggestions, timestamp })).catch(console.error);
     AsyncStorage.setItem(LATEST_SCORE_KEY, JSON.stringify({ overall: scores.overall, period: scores.period, daysWithData: scores.daysWithData, timestamp })).catch(console.error);
   };
 
-  const fetchAiSuggestions = async (scores: any, totals: any) => {
+  const fetchAiSuggestions = async (scores: HealthScores, input: Parameters<typeof getHealthScoreSuggestions>[0]) => {
     setAiLoading(true);
-    const dataToSend = {
-      overallScore: scores.overall,
-      categoryScores: scores.categoryScores,
-      averageMacros: totals,
-    };
-    const response = await getHealthScoreSuggestions(dataToSend);
+    const response = await getHealthScoreSuggestions(input);
     if (response) {
       setAiSuggestions(response);
       persistScore(scores, response);
@@ -521,9 +571,53 @@ export default function TodayInsightsScreen() {
                 </Text>
               </View>
 
-              <Text style={[styles.cardTitle, { marginTop: 8 }]}>Body Focus Areas</Text>
+              {healthScores.days.length > 0 && (
+                <ScrollView
+                  ref={entryStrip}
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  style={styles.entryStrip}
+                  contentContainerStyle={styles.entryStripContent}
+                >
+                  {[
+                    { key: null as string | null, label: 'Average', overall: healthScores.overall, sub: `${healthScores.daysWithData} day${healthScores.daysWithData === 1 ? '' : 's'}` },
+                    ...healthScores.days.map(d => ({ key: d.key as string | null, label: d.label, overall: d.overall, sub: `${d.calories} cal` })),
+                  ].map(e => {
+                    const on = selectedEntry === e.key;
+                    const tint = e.overall > 70 ? COLORS.green : COLORS.primary;
+                    return (
+                      <TouchableOpacity
+                        key={e.key ?? 'avg'}
+                        style={[styles.entryChip, on && styles.entryChipOn]}
+                        onPress={() => setSelectedEntry(e.key)}
+                        activeOpacity={0.7}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: on }}
+                        accessibilityLabel={`${e.label}: score ${e.overall}`}
+                      >
+                        <Text style={[styles.entryLabel, on && styles.entryLabelOn]} numberOfLines={1}>{e.label}</Text>
+                        <Text style={[styles.entryScore, { color: tint }]}>{e.overall}</Text>
+                        <View style={styles.entryBarBg}>
+                          <View style={[styles.entryBarFill, { width: `${e.overall}%`, backgroundColor: tint }]} />
+                        </View>
+                        <Text style={styles.entrySub} numberOfLines={1}>{e.sub}</Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+              )}
+
+              {(() => {
+                const entry = selectedEntry ? healthScores.days.find(d => d.key === selectedEntry) : null;
+                const shown = entry ? entry.categoryScores : healthScores.categoryScores;
+                return (
+                  <>
+              <Text style={[styles.cardTitle, { marginTop: 8 }]}>
+                Body Focus Areas
+                <Text style={styles.cardTitleSub}>{entry ? ` · ${entry.label}` : ` · ${healthScores.period}-day average`}</Text>
+              </Text>
               <View style={styles.catGrid}>
-                {healthScores.categoryScores.map((cat: any, i: number) => (
+                {shown.map((cat, i: number) => (
                   <View key={i} style={styles.catBox}>
                     <View style={styles.catIconRow}>
                       <View style={styles.catIconWrap}>
@@ -538,6 +632,9 @@ export default function TodayInsightsScreen() {
                   </View>
                 ))}
               </View>
+                  </>
+                );
+              })()}
 
               {aiLoading ? (
                 <View style={styles.aiLoadingBox}>
@@ -547,24 +644,47 @@ export default function TodayInsightsScreen() {
               ) : aiSuggestions ? (
                 <View style={styles.aiCard}>
                   <Text style={styles.aiCardTitle}>✨ AI Health Suggestions</Text>
-                  <Text style={styles.aiAdvice}>{aiSuggestions.advice}</Text>
+                  {aiSuggestions.advice ? <Text style={styles.aiAdvice}>{aiSuggestions.advice}</Text> : null}
 
                   <View style={styles.aiSection}>
-                    <Text style={styles.aiHeadingAdd}>Foods to Add +</Text>
-                    {aiSuggestions.addFoods?.map((f: string, i: number) => (
-                      <View key={i} style={styles.aiListItem}>
-                        <Text style={styles.aiBullet}>•</Text>
-                        <Text style={styles.aiItemText}>{f}</Text>
-                      </View>
-                    ))}
+                    <Text style={styles.aiHeadingAdd}>Foods to add, by body area</Text>
+                    {aiSuggestions.focus.map((f, i) => {
+                      const cat = HEALTH_CATEGORIES.find(c => c.name.toLowerCase() === f.area.toLowerCase());
+                      const score = healthScores.categoryScores.find(c => c.name === cat?.name)?.score;
+                      return (
+                        <View key={f.area + i} style={styles.focusBlock}>
+                          <View style={styles.focusHead}>
+                            <Ionicons name={(cat?.icon ?? 'ellipse-outline') as any} size={15} color={COLORS.primary} />
+                            <Text style={styles.focusArea}>{f.area}</Text>
+                            {score !== undefined && (
+                              <Text style={[styles.focusScore, { color: score > 70 ? COLORS.green : COLORS.subtext }]}>{score}%</Text>
+                            )}
+                          </View>
+                          {f.foods.map((food, j) => (
+                            <View key={food.name + j} style={styles.aiListItem}>
+                              <Text style={styles.aiBullet}>•</Text>
+                              <Text style={styles.aiItemText}>
+                                <Text style={styles.aiFood}>{food.name}</Text>
+                                {food.why ? <Text style={styles.aiWhy}> — {food.why}</Text> : null}
+                              </Text>
+                            </View>
+                          ))}
+                        </View>
+                      );
+                    })}
                   </View>
 
                   <View style={styles.aiSection}>
-                    <Text style={styles.aiHeadingAvoid}>Foods to Avoid -</Text>
-                    {aiSuggestions.avoidFoods?.map((f: string, i: number) => (
-                      <View key={i} style={styles.aiListItem}>
+                    <Text style={styles.aiHeadingAvoid}>Cut back on, from what you ate</Text>
+                    {aiSuggestions.avoid.length === 0 ? (
+                      <Text style={styles.aiEmpty}>Nothing you logged in this period stands out. Keep it up.</Text>
+                    ) : aiSuggestions.avoid.map((a, i) => (
+                      <View key={a.food + i} style={styles.aiListItem}>
                         <Text style={styles.aiBullet}>•</Text>
-                        <Text style={styles.aiItemText}>{f}</Text>
+                        <Text style={styles.aiItemText}>
+                          <Text style={styles.aiFood}>{a.food}</Text>
+                          {a.why ? <Text style={styles.aiWhy}> — {a.why}</Text> : null}
+                        </Text>
                       </View>
                     ))}
                   </View>
@@ -691,6 +811,22 @@ const styles = themedStyles(() => StyleSheet.create({
   scoreNumber: { fontSize: 42, fontWeight: '800' },
   scoreMax: { fontSize: 20, fontWeight: '700', color: COLORS.subtext, marginTop: 14, marginLeft: 2 },
   scoreHint: { fontSize: 13, color: COLORS.subtext, marginTop: 16 },
+  cardTitleSub: { fontSize: 13, fontWeight: '600', color: COLORS.subtext },
+
+  // One chip per logged day (plus the period average), scrolled sideways.
+  entryStrip: { marginHorizontal: -16, marginBottom: 12 },
+  entryStripContent: { paddingHorizontal: 16, gap: 8 },
+  entryChip: {
+    width: 92, paddingVertical: 10, paddingHorizontal: 10, borderRadius: 14,
+    backgroundColor: COLORS.surface, borderWidth: 1.5, borderColor: 'transparent',
+  },
+  entryChipOn: { borderColor: COLORS.primary, backgroundColor: COLORS.surface2 },
+  entryLabel: { fontSize: 11, fontWeight: '600', color: COLORS.subtext },
+  entryLabelOn: { color: COLORS.primary },
+  entryScore: { fontSize: 20, fontWeight: '800', marginTop: 2 },
+  entryBarBg: { height: 4, borderRadius: 2, backgroundColor: COLORS.surface3, marginTop: 6, overflow: 'hidden' },
+  entryBarFill: { height: '100%', borderRadius: 2 },
+  entrySub: { fontSize: 10, color: COLORS.muted, marginTop: 6 },
 
   catGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', marginBottom: 16 },
   catBox: { width: '48%', backgroundColor: COLORS.surface, borderRadius: 16, padding: 14, marginBottom: 12 },
@@ -720,4 +856,11 @@ const styles = themedStyles(() => StyleSheet.create({
   aiListItem: { flexDirection: 'row', alignItems: 'flex-start', marginBottom: 4 },
   aiBullet: { fontSize: 15, color: COLORS.subtext, marginRight: 6, lineHeight: 20 },
   aiItemText: { fontSize: 14, color: COLORS.slate, lineHeight: 20, flex: 1 },
+  aiFood: { fontWeight: '700', color: COLORS.text },
+  aiWhy: { color: COLORS.subtext },
+  aiEmpty: { fontSize: 13, color: COLORS.subtext, lineHeight: 19 },
+  focusBlock: { marginTop: 8 },
+  focusHead: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 },
+  focusArea: { fontSize: 13, fontWeight: '700', color: COLORS.text },
+  focusScore: { fontSize: 12, fontWeight: '700', marginLeft: 'auto' },
 }));
