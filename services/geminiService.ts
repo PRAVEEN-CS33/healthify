@@ -37,6 +37,8 @@ interface RunOptions {
   images?: (string | null | undefined)[];
   maxTokens?: number;
   temperature?: number;
+  /** Ask the provider for JSON output (default). Plain text when false. */
+  json?: boolean;
 }
 
 /** Up to this many photos are sent per request; more adds tokens without adding accuracy. */
@@ -122,7 +124,7 @@ const callGemini = async (key: string, model: string, prompt: string, opts: RunO
       generationConfig: {
         temperature: opts.temperature ?? 0.1,
         maxOutputTokens: opts.maxTokens ?? 2048,
-        response_mime_type: 'application/json',
+        ...(opts.json === false ? {} : { response_mime_type: 'application/json' }),
       },
     }),
   });
@@ -157,7 +159,9 @@ const callGroq = async (key: string, model: string, prompt: string, opts: RunOpt
       messages: [{ role: 'user', content }],
       temperature: opts.temperature ?? 0.2,
       max_tokens: opts.maxTokens ?? 2048,
-      response_format: { type: 'json_object' },
+      ...(opts.json === false ? {} : { response_format: { type: 'json_object' } }),
+      // GPT-OSS reasons before answering; keep that short so it fits the budget.
+      ...(/gpt-oss/.test(model) ? { reasoning_effort: 'low' } : {}),
     }),
   });
 
@@ -232,9 +236,10 @@ export const testProviderKey = async (
   };
   const used = modelFor(cfg, 'food', p);
   try {
-    const text = await callProvider(p, cfg, 'food', 'Reply with exactly this JSON and nothing else: {"ok": true}', { maxTokens: 32, temperature: 0 });
-    const parsed = JSON.parse(cleanJson(text));
-    return parsed?.ok === true
+    // Plain text, with room to spare: reasoning models (Groq's GPT-OSS) spend
+    // tokens thinking first, and JSON mode rejects a reply that gets cut off.
+    const text = await callProvider(p, cfg, 'food', 'Reply with the single word OK and nothing else.', { maxTokens: 512, temperature: 0, json: false });
+    return /\bok\b/i.test(text)
       ? { ok: true, message: `${PROVIDER_META[p].label} responded using ${used}.` }
       : { ok: true, message: `${PROVIDER_META[p].label} reachable with ${used} (unexpected reply).` };
   } catch (e: any) {
@@ -421,7 +426,7 @@ export const searchFood = async (query: string) => {
   Respond ONLY with a valid JSON object containing an "items" array, Indian items first:
   { "items": [{"name": "food name", "category": "category", "commonUnit": "gram/piece/cup/ml/katori/bowl/plate"}, ...] }`;
   try {
-    const parsed = await runAIJson<any>(prompt, { task: 'search', maxTokens: 512, temperature: 0.3 });
+    const parsed = await runAIJson<any>(prompt, { task: 'search', maxTokens: 1024, temperature: 0.3 });
     if (Array.isArray(parsed)) return parsed;
     if (parsed && Array.isArray(parsed.items)) return parsed.items;
     return getFallbackSearch(query);
