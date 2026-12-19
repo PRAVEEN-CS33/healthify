@@ -3,11 +3,12 @@ import { useTheme } from '@/context/ThemeContext';
 import { useApp } from '@/context/AppContext';
 import { STATUS, statusColor } from '@/constants/status';
 import { MINERALS, VITAMINS } from '@/constants/microGoals';
+import EntryLineChart from '@/components/entry-line-chart';
 import { getHealthScoreSuggestions, HealthSuggestions, normalizeHealthSuggestions } from '@/services/geminiService';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, SafeAreaView, ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 const COLORS = themedColors({ green: '#2D9B6F' });
@@ -70,6 +71,9 @@ type HealthScores = {
   days: DayScore[];
 };
 
+const axisLabel = (d: Date, today: Date) =>
+  d.toDateString() === today.toDateString() ? 'Today' : d.toLocaleDateString('en', { month: 'short', day: 'numeric' });
+
 const dayLabel = (d: Date, today: Date) => {
   const diff = Math.round((new Date(today.toDateString()).getTime() - new Date(d.toDateString()).getTime()) / 86_400_000);
   if (diff === 0) return 'Today';
@@ -97,7 +101,6 @@ export default function TodayInsightsScreen() {
   const [aiLoading, setAiLoading] = useState(false);
   // Which entry the Body Focus Areas grid shows: null = the period average.
   const [selectedEntry, setSelectedEntry] = useState<string | null>(null);
-  const entryStrip = useRef<ScrollView>(null);
 
   useEffect(() => {
     if (tab && TABS.includes(tab)) {
@@ -572,39 +575,28 @@ export default function TodayInsightsScreen() {
               </View>
 
               {healthScores.days.length > 0 && (
-                <ScrollView
-                  ref={entryStrip}
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  style={styles.entryStrip}
-                  contentContainerStyle={styles.entryStripContent}
-                >
-                  {[
-                    { key: null as string | null, label: 'Average', overall: healthScores.overall, sub: `${healthScores.daysWithData} day${healthScores.daysWithData === 1 ? '' : 's'}` },
-                    ...healthScores.days.map(d => ({ key: d.key as string | null, label: d.label, overall: d.overall, sub: `${d.calories} cal` })),
-                  ].map(e => {
-                    const on = selectedEntry === e.key;
-                    const tint = e.overall > 70 ? COLORS.green : COLORS.primary;
-                    return (
-                      <TouchableOpacity
-                        key={e.key ?? 'avg'}
-                        style={[styles.entryChip, on && styles.entryChipOn]}
-                        onPress={() => setSelectedEntry(e.key)}
-                        activeOpacity={0.7}
-                        accessibilityRole="button"
-                        accessibilityState={{ selected: on }}
-                        accessibilityLabel={`${e.label}: score ${e.overall}`}
-                      >
-                        <Text style={[styles.entryLabel, on && styles.entryLabelOn]} numberOfLines={1}>{e.label}</Text>
-                        <Text style={[styles.entryScore, { color: tint }]}>{e.overall}</Text>
-                        <View style={styles.entryBarBg}>
-                          <View style={[styles.entryBarFill, { width: `${e.overall}%`, backgroundColor: tint }]} />
-                        </View>
-                        <Text style={styles.entrySub} numberOfLines={1}>{e.sub}</Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </ScrollView>
+                <View style={styles.entryChartCard}>
+                  <View style={styles.entryChartHead}>
+                    <Text style={styles.entryChartTitle}>Score by day</Text>
+                    <Text style={styles.entryChartHint}>Tap a dot to see that day below</Text>
+                  </View>
+                  <EntryLineChart
+                    points={[...healthScores.days].reverse().map(d => ({
+                      key: d.key,
+                      value: d.overall,
+                      label: axisLabel(new Date(d.key), new Date()),
+                      detail: `${d.label} · ${d.calories.toLocaleString()} cal`,
+                      today: d.label === 'Today',
+                    }))}
+                    goal={70}
+                    goalLabel="Good"
+                    min={0}
+                    max={100}
+                    format={v => `${Math.round(v)} / 100`}
+                    selectedKey={selectedEntry}
+                    onSelect={setSelectedEntry}
+                  />
+                </View>
               )}
 
               {(() => {
@@ -813,20 +805,11 @@ const styles = themedStyles(() => StyleSheet.create({
   scoreHint: { fontSize: 13, color: COLORS.subtext, marginTop: 16 },
   cardTitleSub: { fontSize: 13, fontWeight: '600', color: COLORS.subtext },
 
-  // One chip per logged day (plus the period average), scrolled sideways.
-  entryStrip: { marginHorizontal: -16, marginBottom: 12 },
-  entryStripContent: { paddingHorizontal: 16, gap: 8 },
-  entryChip: {
-    width: 92, paddingVertical: 10, paddingHorizontal: 10, borderRadius: 14,
-    backgroundColor: COLORS.surface, borderWidth: 1.5, borderColor: 'transparent',
-  },
-  entryChipOn: { borderColor: COLORS.primary, backgroundColor: COLORS.surface2 },
-  entryLabel: { fontSize: 11, fontWeight: '600', color: COLORS.subtext },
-  entryLabelOn: { color: COLORS.primary },
-  entryScore: { fontSize: 20, fontWeight: '800', marginTop: 2 },
-  entryBarBg: { height: 4, borderRadius: 2, backgroundColor: COLORS.surface3, marginTop: 6, overflow: 'hidden' },
-  entryBarFill: { height: '100%', borderRadius: 2 },
-  entrySub: { fontSize: 10, color: COLORS.muted, marginTop: 6 },
+  // Line chart of every logged day's score.
+  entryChartCard: { backgroundColor: COLORS.surface, borderRadius: 16, paddingHorizontal: 12, paddingTop: 12, paddingBottom: 8, marginBottom: 16 },
+  entryChartHead: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: 8, paddingHorizontal: 2 },
+  entryChartTitle: { fontSize: 14, fontWeight: '700', color: COLORS.text },
+  entryChartHint: { fontSize: 11, color: COLORS.muted },
 
   catGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', marginBottom: 16 },
   catBox: { width: '48%', backgroundColor: COLORS.surface, borderRadius: 16, padding: 14, marginBottom: 12 },
